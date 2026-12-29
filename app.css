@@ -137,3 +137,6 @@ body.busy .save,body.busy .del,body.busy .hold{opacity:.5;pointer-events:none}
 .gf label input:not([type=checkbox]){width:100%;font:400 16px Figtree,sans-serif;color:var(--ink);background:var(--bg);border:1px solid var(--line);border-radius:12px;padding:13px}
 .gf .ckl{display:flex;align-items:center;gap:10px;font-weight:500}.ckl input{width:20px;height:20px;accent-color:var(--brand)}
 .gmsg:empty{display:none}.gf .save{margin-top:0}
+.top0{justify-content:center;margin-bottom:12px}
+.big input{text-align:right;field-sizing:content;width:auto;min-width:1.2ch;max-width:8ch}
+@supports not (field-sizing:content){.big input{width:6ch}}
