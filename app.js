@@ -37,6 +37,8 @@ async function unseal(r,key){const p=String(r.blob).split('.');if(p[0]!=='n1'||p
 // A fixed id for things that must exist only once, so two phones cannot create it twice.
 async function fixedId(name){const h=new Uint8Array(await crypto.subtle.digest('SHA-256',te.encode('noz|'+name))).slice(0,16);h[6]=h[6]&15|80;h[8]=h[8]&63|128;
  const x=[...h].map(v=>v.toString(16).padStart(2,'0')).join('');return x.slice(0,8)+'-'+x.slice(8,12)+'-'+x.slice(12,16)+'-'+x.slice(16,20)+'-'+x.slice(20)}
+// The shared passphrase is kept as a private record, locked with my private key, so I only type mine.
+const spId=()=>fixedId('sharedpass|'+ME);
 const linkId=tx=>fixedId('link|'+ME+'|'+tx);
 
 /* ---------- optional: keep the (non-exportable) keys on this phone ---------- */
@@ -115,12 +117,12 @@ function gLogin(msg){gate(`<form id="f-login" class="card gf"><h2>Sign in</h2><l
 function gWait(t){gate(`<p class="mute" style="text-align:center">${t}</p>`)}
 function gRetry(t){gate(`<div class="card gf"><p id="gmsg" class="gmsg neg" role="alert"></p><button class="save" id="g-retry">Try again</button><button class="del" id="g-out">Sign out</button></div>`);gmsg(t)}
 let need=null;
-function gUnlock(priv,shared,raw,msg){need={priv,shared,raw};
+function gUnlock(priv,shared,raw,msg,sp){need={priv,shared,raw,sp};
  const f=(id,t,isNew,h)=>`<label>${isNew?'Create your ':''}${isNew?t.toLowerCase():t}<input id="${id}" type="password" autocomplete="off" required></label>${isNew?`<label>Repeat it<input id="${id}2" type="password" autocomplete="off" required></label>`:''}<p class="sm mute">${h}</p>`;
- gate(`<form id="f-unlock" class="card gf" autocomplete="off"><h2>${priv&&shared?'Unlock':'Set your passphrases'}</h2>
+ gate(`<form id="f-unlock" class="card gf" autocomplete="off"><h2>${priv?'Unlock':'Set your passphrases'}</h2>
  ${f('g-pp','Private passphrase',!priv,'Only for you. Protects your own accounts and entries.')}
- ${f('g-ps','Shared passphrase',!shared,shared?'The one you and your partner both use.':'You and your partner both type this same one. Agree on it together.')}
- ${priv&&shared?'':'<p class="sm"><b>Write them down somewhere safe.</b> They never leave this phone, and nobody can recover them. If you lose one, that data is gone.</p>'}
+ ${sp?'':f('g-ps','Shared passphrase',!shared,(shared?'The one you and your partner both use.':'You and your partner both type this same one. Agree on it together.')+' You only type it this once. After that your private one unlocks it.')}
+ ${priv&&shared?'':'<p class="sm"><b>Write them down somewhere safe.</b> NOZ never sends them in readable form, and nobody can recover them. If you lose your private one, your private data is gone.</p>'}
  <label class="ckl"><input id="g-show" type="checkbox"> Show what I type</label>
  <label class="ckl"><input id="g-keep" type="checkbox"> Stay unlocked on this phone</label>
  <p class="sm mute" style="margin-top:-6px">If you tick this, anyone who can open your phone can open NOZ.</p>
@@ -132,25 +134,34 @@ async function afterLogin(){gWait('Opening…');const{data:{session}}=await sb.a
   if(!m.data){await sb.auth.signOut();return gLogin('This email is not on the allowed list for NOZ.')}
   const raw=await fetchRows(),pr=raw.filter(r=>!r.shared),sh=raw.filter(r=>r.shared),saved=await keysLoad();
   if(saved&&pr.length&&sh.length&&await opens(pr,saved.priv)&&await opens(sh,saved.shared)){KEYS=saved;return enter(raw)}
-  gUnlock(pr.length>0,sh.length>0,raw)}
+  const sid=await spId();gUnlock(pr.length>0,sh.length>0,raw,'',pr.some(r=>r.id===sid))}
  catch(e){console.error(e);gRetry(nice(e))}}
-async function doUnlock(){const pp=$('g-pp').value,ps=$('g-ps').value,n=need,keep=$('g-keep').checked;
- for(const[isNew,v,id,nm]of[[!n.priv,pp,'g-pp','private'],[!n.shared,ps,'g-ps','shared']])if(isNew){
+async function doUnlock(){const pp=$('g-pp').value,n=need;let ps=n.sp?null:$('g-ps').value;const keep=$('g-keep').checked;
+ for(const[isNew,v,id,nm]of[[!n.priv,pp,'g-pp','private'],[!n.shared&&!n.sp,ps,'g-ps','shared']])if(isNew){
   if(v.length<12)return gmsg(`Make the ${nm} passphrase at least 12 characters. A few random words work well.`);
   if(v!==$(id+'2').value)return gmsg(`The two ${nm} passphrases are not the same.`)}
  if(pp===ps)return gmsg('Use two different passphrases.');
- gmsg('Unlocking, this takes a few seconds…',1);const[a,b]=await Promise.all([makeKey(pp,privSalt()),makeKey(ps,sharedSalt())]);
+ gmsg('Unlocking, this takes a few seconds…',1);const a=await makeKey(pp,privSalt());
  if(n.priv&&!await opens(n.raw.filter(r=>!r.shared),a))return gmsg('That private passphrase is not right.');
- if(n.shared&&!await opens(n.raw.filter(r=>r.shared),b))return gmsg('That shared passphrase is not right.');
+ if(n.sp){const sid=await spId();try{ps=(await unseal(n.raw.find(r=>r.id===sid),a)).p}catch(e){}}
+ const again=()=>gUnlock(n.priv,n.shared,n.raw,'Please type the shared passphrase once more.');
+ if(!ps)return again();
+ const b=await makeKey(ps,sharedSalt());
+ if(n.shared&&!await opens(n.raw.filter(r=>r.shared),b))return n.sp?again():gmsg('That shared passphrase is not right.');
  KEYS={priv:a,shared:b};
  try{if(!n.priv)await commit([{id:await fixedId('check|'+ME),shared:false,rec:{type:'check'}}],[],true);
-  if(!n.shared)await commit([{id:await fixedId('check|shared'),shared:true,rec:{type:'check'}}],[],true)}
+  if(!n.shared)await commit([{id:await fixedId('check|shared'),shared:true,rec:{type:'check'}}],[],true);
+  if(!n.sp)await commit([{id:await spId(),shared:false,rec:{type:'sharedpass',p:ps}}])}
  catch(e){KEYS=null;if(e.code!=='23505')throw e;const raw=await fetchRows();return gUnlock(raw.some(r=>!r.shared),raw.some(r=>r.shared),raw,'Your partner has just created the shared passphrase. Type that one.')}
  if(keep)await keysSave().catch(()=>{});else await keysForget();
  await enter(null)}
 async function enter(raw){if(raw)await openRows(raw);else await reload();need=null;$('gate').innerHTML='';$('gate').hidden=true;$('app').hidden=false;$('fab').hidden=false;st.tab='home';render();
  const{data:{session}}=await sb.auth.getSession();live(session&&session.access_token)}
 function wipe(){KEYS=null;ROWS.clear();T=[];ACC=[];R=[];EV=[];LINK={};st.space='me';st.q='';if(chan){sb.removeChannel(chan);chan=null}$('main').innerHTML='';$('sheet').innerHTML='';close()}
+function showSp(b){const r=[...ROWS.values()].find(x=>x.rec.type==='sharedpass'),t=$('sp-t');
+ if(b.textContent==='Hide'){openSettings();return}
+ if(!r){t.textContent='Not stored on this login yet. Lock NOZ and unlock it again to store it.';b.remove();return}
+ t.textContent=r.rec.p;t.className='';t.style.cssText='font-weight:600;overflow-wrap:anywhere;user-select:text';b.textContent='Hide'}
 async function lock(){await keysForget();wipe();await afterLogin()}
 async function signOut(){await keysForget();wipe();await sb.auth.signOut({scope:'local'});ME=null;gLogin()}
 let gbusy=false;
@@ -374,6 +385,7 @@ function openSettings(){$('sheet').innerHTML=`<h2 style="font-size:22px;margin-b
  <button class="acc" style="width:100%;text-align:left" data-more="Categories"><span><b>Categories</b><div class="sm mute">Shared by both of you</div></span><span class="mute">›</span></button>
  <div class="acc"><b>Currency</b><span class="mute">Euro (€)</span></div></div>
  <p class="sm mute" style="margin-top:12px">The export includes your own accounts and everything shared. ${U.b}’s private accounts are never included. The Excel file is not encrypted, so keep it somewhere safe.</p>
+ <div class="card" style="margin-top:12px" id="sp-box"><b>Shared passphrase</b><div class="sm mute" id="sp-t">Your partner needs it to set up a phone or a new login.</div><button class="chip" id="s-sp" style="margin-top:10px">Show</button></div>
  <button class="addacc" id="s-lock">Lock NOZ</button><button class="del" id="s-out">Sign out</button>`;showSheet()}
 const loadXlsx=()=>window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/xlsx-0.18.5.js';s.onload=ok;s.onerror=()=>{s.remove();no()};document.head.appendChild(s)});
 async function exportXlsx(){
@@ -488,7 +500,7 @@ function saveTx(){const A=cents($('amt').value);if(!A){toast('Enter an amount li
   await commit(ups,dels);if(!old&&acct){st.lastAcct=acct;ls.set('last',acct)}
   st.editId=null;st.amt='';st.sm='eq';st.pv='';st.inc={a:1,b:1};close();render();toast(old?'Changes saved':'Saved')})}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
- if(b.id==='g-retry'){afterLogin();return}if(b.id==='g-out'||b.id==='s-out'){signOut();return}if(b.id==='s-lock'){lock();return}
+ if(b.id==='g-retry'){afterLogin();return}if(b.id==='g-out'||b.id==='s-out'){signOut();return}if(b.id==='s-lock'){lock();return}if(b.id==='s-sp'&&KEYS){showSp(b);return}
  if(!KEYS||busy)return;
  if(b.dataset.sp){st.space=b.dataset.sp;st.drill=null;st.af='all';st.cf=[];st.cfs=[];st.gc=null;st.gs=null;render()}
  else if(b.dataset.cs){st.cs=st.cs?0:1;render()}

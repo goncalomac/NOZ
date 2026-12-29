@@ -90,8 +90,13 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  eq('injected html did nothing',await a.$('#main img'),null);
  // reload: locked; keep: open
  const snap=await val(a,'JSON.stringify([ACC.map(x=>bal(x.id)),net(),T.length])');await a.reload();await a.waitForSelector('#f-unlock');eq('locked again after reload',!!await a.$('#g-pp2'),false);
- await un(a,{'g-pp':PP.rui,'g-ps':PP.sh});await a.waitForFunction(()=>/private passphrase is not right/.test(document.querySelector('#gmsg').textContent));await a.check('#g-keep');await un(a,{'g-pp':PP.ana});await app(a);
+ eq('only private asked',await a.$('#g-ps'),null);await a.screenshot({path:S+'8-unlock.png'});await un(a,{'g-pp':PP.rui});await a.waitForFunction(()=>/private passphrase is not right/.test(document.querySelector('#gmsg').textContent));await a.check('#g-keep');await un(a,{'g-pp':PP.ana});await app(a);
  L.net.maxRows=7;await a.reload();await app(a);eq('stays unlocked, paging, same numbers',await val(a,'JSON.stringify([ACC.map(x=>bal(x.id)),net(),T.length])'),snap);L.net.maxRows=1000;
+ // someone set up before this change is asked for the shared one once, then never again
+ await L.pool.query('delete from items where id=$1',[await val(r,'spId()')]);await r.reload();await r.waitForSelector('#f-unlock');eq('older setup asks both',[!!await r.$('#g-ps'),!!await r.$('#g-pp2')],[true,false]);
+ await un(r,{'g-pp':PP.rui,'g-ps':PP.sh});await app(r);await r.evaluate(()=>openSettings());await r.click('#s-sp');eq('settings shows shared passphrase',await r.textContent('#sp-t'),PP.sh);await r.screenshot({path:S+'9-settings.png',fullPage:true});
+ await r.click('#s-lock');await r.waitForSelector('#f-unlock');eq('then only private',await r.$('#g-ps'),null);await un(r,{'g-pp':PP.rui});await app(r);eq('shared data opens',await val(r,'BAD===0&&T.some(t=>t.shared)'),true);
+ eq('partner gets no private keys record',await val(a,'[...ROWS.values()].filter(x=>x.rec.type==="sharedpass").length'),1);
  // delete
  const t0=await val(r,'T.length');await a.evaluate(()=>openEdit(T.find(t=>t.t.startsWith('Dinner')).id));await a.click('[data-del]');await a.click('[data-del]');await toast(a,'Deleted');await r.waitForFunction(n=>T.length===n-1,t0);eq('delete reaches partner',1,1);
  // install and Back button
