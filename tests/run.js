@@ -94,6 +94,11 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  L.net.maxRows=7;await a.reload();await app(a);eq('stays unlocked, paging, same numbers',await val(a,'JSON.stringify([ACC.map(x=>bal(x.id)),net(),T.length])'),snap);L.net.maxRows=1000;
  // delete
  const t0=await val(r,'T.length');await a.evaluate(()=>openEdit(T.find(t=>t.t.startsWith('Dinner')).id));await a.click('[data-del]');await a.click('[data-del]');await toast(a,'Deleted');await r.waitForFunction(n=>T.length===n-1,t0);eq('delete reaches partner',1,1);
+ // install and Back button
+ const cdp=await a.context().newCDPSession(a);eq('installable',(await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.map(x=>x.errorId).filter(x=>x!=='in-incognito'),[]);
+ const man=await cdp.send('Page.getAppManifest');eq('manifest clean',[man.errors,JSON.parse(man.data).display],[[],'standalone']);
+ for(let i=0;i<2;i++){await a.click('#fab');await a.waitForSelector('#sheet.on');await a.goBack();await closed(a);eq('back closes the panel, app stays',await val(a,'!!KEYS&&!document.querySelector("#app").hidden'),true)}
+ await a.click('#fab');await a.click('#sx');await closed(a);await a.waitForTimeout(100);await a.click('#fab');await a.waitForTimeout(200);eq('panel reopens after closing',await val(a,'document.querySelector("#sheet").classList.contains("on")'),true);await a.click('#sx');await closed(a);
  // every screen renders
  for(const p of[a,r])for(const s of['me','partner','together'])for(const t of['home','txs','cal','accounts','more'])await p.evaluate(([s,t])=>{st.space=s;st.tab=t;render()},[s,t]);
  await a.evaluate(()=>openSettings());await a.click('#s-out');await a.waitForSelector('#f-login');eq('signed out, keys wiped',await val(a,'KEYS===null&&ROWS.size===0'),true);await a.reload();await a.waitForSelector('#f-login');

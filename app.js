@@ -577,5 +577,8 @@ document.addEventListener('change',e=>{if(e.target.id==='g-show'){['g-pp','g-pp2
 (function(){const v=window.visualViewport;if(!v)return;const fit=()=>{const e=$('sheet');e.style.height=v.height+'px';e.style.top=v.offsetTop+'px'};v.addEventListener('resize',fit);v.addEventListener('scroll',fit);fit()})();
 document.addEventListener('focusin',e=>{const t=e.target;if(t.closest&&t.closest('#sheet')&&/INPUT|SELECT/.test(t.tagName))setTimeout(()=>t.scrollIntoView({block:'center',behavior:'smooth'}),300)});
 $('scrim').onclick=close;
-(function(){const l=document.createElement('link');l.rel='icon';l.href='data:image/svg+xml,'+encodeURIComponent(logo(64,14));document.head.appendChild(l)})();
+// Android's Back button closes an open panel instead of leaving the app.
+(function(){let pushed=false,mine=0;new MutationObserver(()=>{const on=$('sheet').classList.contains('on');
+  if(on&&!pushed){pushed=true;history.pushState({sheet:1},'')}else if(!on&&pushed){pushed=false;mine++;history.back()}}).observe($('sheet'),{attributes:true,attributeFilter:['class']});
+ window.addEventListener('popstate',()=>{if(mine){mine--;return}if(pushed){pushed=false;close()}})})();
 boot();
