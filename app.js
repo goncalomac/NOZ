@@ -262,10 +262,10 @@ function txs(){st.cf=st.cf.filter(k=>CAT[k]&&!CAT[k][4]);st.cfs=st.cfs.filter(k=
 const REP={none:'Does not repeat',daily:'Daily',weekly:'Weekly',monthly:'Monthly',yearly:'Yearly'};
 const occ=(e,d)=>{if(e.d===d)return true;const r=e.rep||'none';if(r==='none'||d<e.d||(e.until&&d>e.until))return false;const n=Math.round((Date.parse(d)-Date.parse(e.d))/864e5);
  return r==='daily'||(r==='weekly'&&n%7===0)||(r==='monthly'&&d.slice(8)===e.d.slice(8))||(r==='yearly'&&d.slice(5)===e.d.slice(5))};
-const evFor=d=>EV.filter(e=>occ(e,d)&&(st.space==='me'||e.sh)).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
+const evFor=d=>EV.filter(e=>occ(e,d)).sort((a,b)=>(a.time||'').localeCompare(b.time||''));
 const evRow=e=>{const meta=[e.rep!=='none'?'↻ '+REP[e.rep]:'',e.note||''].filter(Boolean).join(', ');
- return `<button class="evr" data-edev="${e.id}" aria-label="Edit ${e.t}"><span class="tm">${e.time?`<b>${e.time}</b>${e.end?`<small>to ${e.end}</small>`:''}`:`<b style="font-size:15px">All day</b>`}</span><i class="bar" style="background:var(--brand)"></i><span class="tt"><b>${e.t}${e.sh?'<span class="tag">shared</span>':''}</b>${meta?`<span class="sm mute">${meta}</span>`:''}</span></button>`};
-function addEv(){st.ev={id:null,t:'',d:st.cal.d,time:'',note:'',sh:st.space==='me'?0:1,rep:'none',until:'',end:''};evSheet();showSheet()}
+ return `<button class="evr" data-edev="${e.id}" aria-label="Edit ${e.t}"><span class="tm">${e.time?`<b>${e.time}</b>${e.end?`<small>to ${e.end}</small>`:''}`:`<b style="font-size:15px">All day</b>`}</span><i class="bar" style="background:var(--${e.o})"></i><span class="tt"><b>${e.t}<span class="tag">${U[e.o]}</span></b>${meta?`<span class="sm mute">${meta}</span>`:''}</span></button>`};
+function addEv(){st.ev={id:null,t:'',d:st.cal.d,time:'',note:'',rep:'none',until:'',end:''};evSheet();showSheet()}
 function evSheet(){const e=st.ev,q=x=>(x||'').replace(/"/g,'&quot;'),rp=e.rep!=='none',op=(o,v)=>Object.entries(o).map(([k,l])=>`<option value="${k}" ${v===k?'selected':''}>${l}</option>`).join('');$('sheet').innerHTML=`<h2 style="font-size:22px;margin-bottom:10px">${e.id?'Edit event':'New event'}</h2>
  <div class="f" style="border:0"><span>Title</span><input id="evt" maxlength="40" placeholder="e.g. Dinner with friends" value="${q(e.t)}"></div>
  <div class="f"><span>${rp?'Starts':'Date'}</span><input id="evd" type="date" value="${e.d}"></div>
@@ -274,10 +274,10 @@ function evSheet(){const e=st.ev,q=x=>(x||'').replace(/"/g,'&quot;'),rp=e.rep!==
  <div class="f"><span>Repeat</span><select id="evr">${op(REP,e.rep)}</select></div>
  ${rp?`<div class="f"><span>Repeat until</span><input id="evu" type="date" value="${e.until}"></div><div class="sm mute" style="margin:-2px 0 4px">Leave empty to repeat forever. Changes apply to every repeat.</div>`:''}
  <div class="f"><span>Note</span><input id="evn" maxlength="60" placeholder="Optional" value="${q(e.note)}"></div>
- ${st.space==='me'?`<div class="seg" style="margin-top:12px"><button data-evs="0" class="${!e.sh?'on':''}">Only me</button><button data-evs="1" class="${e.sh?'on':''}">Shared with ${U.b}</button></div>`:`<div class="sm mute" style="margin-top:10px">Shared events show for both of you.</div>`}
+ <div class="sm mute" style="margin-top:10px">You and ${U.b} both see every event.</div>
  <button class="save" id="evsave">${e.id?'Save changes':'Save event'}</button>${e.id?`<button class="del" data-evdel="${e.id}">${rp?'Delete all repeats':'Delete event'}</button>`:''}`}
 function readEv(){const e=st.ev;e.t=$('evt').value;e.d=$('evd').value||e.d;e.time=$('evh').value;e.end=$('evk').value;e.note=$('evn').value;e.rep=$('evr').value;e.until=$('evu')?$('evu').value:e.until}
-function dots(d){return evFor(d).length?'<i style="background:var(--brand);border-radius:2px"></i>':''}
+function dots(d){return[...new Set(evFor(d).map(e=>e.o))].sort().map(o=>`<i style="background:var(--${o})"></i>`).join('')}
 function calMove(n){const[y,m]=st.cal.m.split('-').map(Number),x=new Date(y,m-1+n,1),k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0');
 st.cal.m=k;st.cal.d=k===TODAY.slice(0,7)?TODAY:k+'-01';render()}
 function cal(){const M=st.cal.m,[y,m]=M.split('-').map(Number),first=(new Date(y,m-1,1).getDay()+6)%7,n=new Date(y,m,0).getDate(),sp=st.space,sd=st.cal.d,
@@ -285,7 +285,7 @@ function cal(){const M=st.cal.m,[y,m]=M.split('-').map(Number),first=(new Date(y
  let g=['Mon','Tue','Wed','Thu','Fri','Sat','Sun'].map(x=>`<span>${x}</span>`).join('');for(let i=0;i<first;i++)g+='<span></span>';
  for(let i=1;i<=n;i++){const d=M+'-'+String(i).padStart(2,'0');g+=`<button class="${d===sd?'sel':''} ${d===TODAY?'td':''}" data-cd="${d}" aria-label="${fmtD(d)}">${i}<span class="cd">${dots(d)}</span></button>`}
  const rows=evFor(sd).map(evRow).join('');
- return switcher()+`<div class="hrow"><button class="filt" data-cm="-1" aria-label="Previous month">‹</button><b class="num" style="font-size:20px">${title}</b><button class="filt" data-cm="1" aria-label="Next month">›</button></div>
+ return `<h2 style="font-size:24px;margin-bottom:8px">Calendar</h2><div class="hrow"><button class="filt" data-cm="-1" aria-label="Previous month">‹</button><b class="num" style="font-size:20px">${title}</b><button class="filt" data-cm="1" aria-label="Next month">›</button></div>
  <div class="card" style="padding:10px"><div class="cal">${g}</div></div>
  <div class="hrow" style="margin-top:16px"><b class="num" style="font-size:18px">${new Date(sd+'T12:00').toLocaleDateString('en',{weekday:'long',month:'short',day:'numeric'})}</b><button class="chip" data-addev="1" style="font-weight:600;color:var(--brand);border-color:var(--brand)">+ Add event</button></div>
  ${rows||'<p class="mute">Nothing planned for this day.</p>'}`}
@@ -494,11 +494,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.dataset.cs){st.cs=st.cs?0:1;render()}
  else if(b.dataset.addev){addEv()}
  else if(b.dataset.edev){const e=EV.find(x=>x.id===b.dataset.edev);if(!e)return;st.ev={...e};evSheet();showSheet()}
- else if(b.dataset.evs){readEv();st.ev.sh=+b.dataset.evs;evSheet()}
  else if(b.id==='evsave'){readEv();const e=st.ev;if(!e.t.trim()){toast('Give the event a title');return}
   if(e.end&&!e.time){toast('Add a start time first');return}if(e.end&&e.end<=e.time){toast('End time must be after the start');return}
-  act(async()=>{const o=EV.find(x=>x.id===e.id),flip=o&&!!o.sh!==!!e.sh,id=o&&!flip?o.id:uuid();
-   await commit([{id,shared:!!e.sh,rec:{type:'ev',by:ME,t:e.t.trim(),d:e.d,time:e.time,end:e.end,note:e.note.trim(),rep:e.rep,until:e.until}}],flip?[o.id]:[]);
+  act(async()=>{const o=EV.find(x=>x.id===e.id),flip=o&&!o.sh,id=o&&!flip?o.id:uuid();
+   await commit([{id,shared:true,rec:{type:'ev',by:o&&o.o==='b'?ROWS.get(o.id).rec.by:ME,t:e.t.trim(),d:e.d,time:e.time,end:e.end,note:e.note.trim(),rep:e.rep,until:e.until}}],flip?[o.id]:[]);
    st.cal.d=e.d;st.cal.m=e.d.slice(0,7);close();render();toast(e.id?'Event saved':'Event added')})}
  else if(b.dataset.evdel){if(b.dataset.armed){act(async()=>{await commit([],[b.dataset.evdel]);close();render();toast('Event deleted')})}else{b.dataset.armed='1';const lb=b.textContent;b.textContent='Tap again to confirm delete';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=lb}},3000)}}
  else if(b.dataset.gr){const a=$('main').scrollTop,w=window.scrollY;st.gr=+b.dataset.gr;render();$('main').scrollTop=a;window.scrollTo(0,w)}

@@ -72,8 +72,11 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  await a.evaluate(k=>openCatEd(k,null,false),ck);await a.click('#cdel');await a.click('#cdel');await toast(a,'Transactions moved');await a.click('#sx');await r.waitForFunction(()=>T.find(t=>t.t==='Latte').cat==='food');eq('deleted category falls back on partner phone',1,1);
  // names, events
  await a.evaluate(()=>openSettings());await a.fill('#pn-b','Rui P');await a.press('#pn-b','Tab');await toast(a,'Name saved');await r.waitForFunction(()=>U.a==='Rui P'&&U.b==='Ana');eq('names swap',1,1);await a.click('[data-pcol="a|#D4574B"]');await r.waitForFunction(()=>st.pc.b==='#D4574B');await a.click('#sx');
- await a.click('[data-tab=cal]');await a.click('[data-sp=me]');await a.click('[data-addev]');await a.fill('#evt','Doctor');await a.click('#evsave');await toast(a,'Event added');await a.click('[data-sp=together]');await a.click('[data-addev]');await a.fill('#evt','Movie');await a.fill('#evh','20:00');await a.click('#evsave');
- await r.waitForFunction(()=>EV.length===1);eq('only shared event reaches partner',await val(r,'EV[0].t'),'Movie');await a.waitForTimeout(300);await a.screenshot({path:S+'5-cal.png'});
+ await a.click('[data-tab=cal]');await a.click('[data-addev]');await a.fill('#evt','Doctor');await a.click('#evsave');await toast(a,'Event added');await closed(a);
+ await r.waitForFunction(()=>EV.length===1);await r.click('[data-tab=cal]');await r.click('[data-addev]');await r.fill('#evt','Movie');await r.fill('#evh','20:00');await r.click('#evsave');await a.waitForFunction(()=>EV.length===2);
+ eq('both see every event and who added it',[await a.$$eval('.evr .tt b',x=>x.map(e=>e.textContent)),await r.$$eval('.evr .tt b',x=>x.map(e=>e.textContent))],[['DoctorAna','MovieRui P'],['DoctorAna','MovieRui P']]);
+ await closed(r);await r.click('button:has-text("Doctor")');await r.fill('#evn','10 min early');await r.click('#evsave');await toast(r,'Event saved');await a.waitForFunction(()=>EV.some(e=>e.note==='10 min early'));eq('partner edit keeps who added it',await val(a,'EV.find(e=>e.t==="Doctor").o'),'a');
+ eq('events are stored as shared',await val(a,'EV.every(e=>e.sh===1)'),true);await a.waitForTimeout(300);await a.screenshot({path:S+'5-cal.png'});
  // budget
  await a.evaluate(()=>openAcc(ACC[0].id));await a.click('[data-gt=budget]');await a.fill('#ag','500');await a.click('#asave');await closed(a);
  // export
