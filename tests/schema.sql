@@ -1,0 +1,10 @@
+create role authenticated; create role anon; create schema auth;
+create function auth.jwt() returns jsonb language sql stable as $$select coalesce(current_setting('request.jwt.claims',true),'{}')::jsonb$$;
+create function auth.uid() returns uuid language sql stable as $$select (auth.jwt()->>'sub')::uuid$$;
+grant usage on schema auth,public to authenticated;
+create table members(email text primary key); alter table members enable row level security;
+create table items(id uuid primary key default gen_random_uuid(), owner uuid not null default auth.uid(), shared boolean not null, blob text not null, created_at timestamptz default now()); alter table items enable row level security;
+create function is_member() returns boolean language sql security definer set search_path to '' as $$ select exists(select 1 from public.members where email = auth.jwt()->>'email') $$;
+create policy couple on items for all to authenticated using (is_member() and (owner=auth.uid() or shared)) with check (is_member() and (owner=auth.uid() or shared));
+grant select,insert,update,delete on items to authenticated;
+insert into members values('ana@example.com'),('rui@example.com');
