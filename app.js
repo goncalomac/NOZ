@@ -267,8 +267,11 @@ const inp=c=>(c/100).toFixed(2).replace('.',',');
 const cap=x=>x.charAt(0).toUpperCase()+x.slice(1);
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const eurS=c=>(c<0?'−':'')+eur(c);
-const bal=id=>{const ac=ACC.find(a=>a.id===id);if(!ac)return 0;let v=ac.open;
- T.forEach(t=>{if(t.d>TODAY)return;if(t.kind==='pay'){if(t.acct===id)v+=t.to==='a'?t.amt:-t.amt;return}if(t.kind==='tr'){if(t.from===id)v-=t.amt;if(t.to===id)v+=t.amt}if(t.acct===id)v+=t.kind==='inc'?t.amt:-t.amt;if(t.shared&&t.kind==='exp'&&t.fund[t.paid]===id)v-=t.amt});return v};
+// What one entry adds to, or takes from, one account.
+const effect=(t,id)=>{let v=0;if(t.kind==='pay')return t.acct===id?(t.to==='a'?t.amt:-t.amt):0;if(t.kind==='tr'){if(t.from===id)v-=t.amt;if(t.to===id)v+=t.amt}if(t.acct===id)v+=t.kind==='inc'?t.amt:-t.amt;if(t.shared&&t.kind==='exp'&&t.fund[t.paid]===id)v-=t.amt;return v};
+const bal=id=>{const ac=ACC.find(a=>a.id===id);if(!ac)return 0;let v=ac.open;T.forEach(t=>{if(t.d<=TODAY)v+=effect(t,id)});return v};
+// The most this account has ever owed, looking at the end of each day.
+const lowest=id=>{const ac=ACC.find(a=>a.id===id),by={};T.forEach(t=>{if(t.d<=TODAY){const x=effect(t,id);if(x)by[t.d]=(by[t.d]||0)+x}});let v=ac.open,lo=v;Object.keys(by).sort().forEach(d=>{v+=by[d];if(v<lo)lo=v});return lo};
 // what a person's space "sees": their direct items + their share of shared items
 function items(u){const out=[];T.forEach(t=>{
  if(t.kind==='pay'){out.push({...t,my:t.amt,tag:1})}
@@ -283,7 +286,9 @@ const mName=()=>cap(new Date(st.hm+'-01T12:00').toLocaleDateString('pt-PT',{mont
 const monthNav=()=>`<div class="hrow"><button class="filt" data-hm="-1" aria-label="Mês anterior">‹</button><b class="num" style="font-size:20px">${mName()}</b><button class="filt" data-hm="1" aria-label="Mês seguinte">›</button></div>`;
 const due=()=>R.filter(r=>addM(r.last,1)<=TODAY.slice(0,7));
 const spentIn=(id,m)=>sum(T.filter(t=>t.kind==='exp'&&t.d<=TODAY&&t.d.startsWith(m)).map(t=>t.shared?['a','b'].reduce((x,u)=>x+(t.fund[u]===id?t.split[u]:0),0):t.acct===id?t.amt:0));
-function prog(a){if(!a||!a.gt||a.gt==='none'||!a.ga)return null;
+function prog(a){if(!a||!a.gt||a.gt==='none'||(!a.ga&&a.gt!=='goal'))return null;
+ if(a.gt==='goal'&&(!a.ga||a.open<0)){const b=bal(a.id),lo=lowest(a.id),all=a.ga-lo,left=Math.max(a.ga-b,0),done=Math.max(all-left,0),debt=!a.ga;
+  return{pct:all>0?Math.min(done/all,1):1,l:debt?'Pagar a dívida':'Objetivo',t:left?'Faltam '+eur(left):debt?'Dívida paga':'Objetivo atingido',s:all>0?(debt?'Já pagaste ':'Já juntaste ')+eur(done)+' de '+eur(all):'',c:'var(--brand)'}}
  if(a.gt==='goal'){const b=Math.max(bal(a.id),0);return{pct:Math.min(b/a.ga,1),l:'Objetivo de poupança',t:eur(b)+' de '+eur(a.ga),s:b>=a.ga?'Objetivo atingido':'Faltam '+eur(a.ga-b),c:'var(--brand)'}}
  const v=spentIn(a.id,TODAY.slice(0,7)),o=v>a.ga;return{pct:Math.min(v/a.ga,1),l:'Orçamento deste mês',t:eur(v)+' de '+eur(a.ga),s:o?eur(v-a.ga)+' acima do orçamento':'Restam '+eur(a.ga-v),c:o?'#D4574B':'var(--brand)'}}
 const progBar=a=>{const p=prog(a);return p?`<div class="prog"><div class="ph"><span>${p.l}</span><span>${p.t}</span></div><div class="pt"><i style="width:${p.pct*100}%;background:${p.c}"></i></div><div class="sm mute">${p.s}</div></div>`:''};
@@ -394,7 +399,7 @@ function cal(){const M=st.cal.m,[y,m]=M.split('-').map(Number),first=(new Date(y
  <div class="card" style="padding:10px"><div class="cal">${g}</div></div>
  ${st.space==='together'?`<div class="sm mute" style="display:flex;gap:14px;margin:8px 2px 0"><span><i style="font-style:normal;color:var(--brand)">●</i> Os dois</span><span><i style="font-style:normal;color:#D4574B">●</i> Só de uma pessoa</span></div>`:''}<div class="hrow" style="margin-top:16px"><b class="num" style="font-size:18px">${cap(new Date(sd+'T12:00').toLocaleDateString('pt-PT',{weekday:'long',month:'long',day:'numeric'}))}</b><button class="chip" data-addev="1" style="font-weight:600;color:var(--brand);border-color:var(--brand)">+ Evento</button></div>
  ${rows||'<p class="mute">Nada marcado para este dia.</p>'}${nextEv(sd)}`}
-const logo=(s,r)=>`<svg class="logo" width="${s}" height="${s}" viewBox="0 0 64 64" role="img" aria-label="NOZ"><rect width="64" height="64" rx="${r}" fill="#2F4BE8"/><g fill="#fff" font-family="'Bricolage Grotesque',Figtree,sans-serif" font-weight="700" font-size="20" text-anchor="middle"><text x="16" y="39">N</text><text x="32" y="39">O</text><text transform="translate(48 0) scale(-1 1)" y="39">S</text></g></svg>`;
+const logo=(s,r)=>`<svg class="logo" width="${s}" height="${s}" viewBox="0 0 64 64" role="img" aria-label="NOZ"><rect width="64" height="64" rx="${r}" fill="#2F4BE8"/><g fill="#fff" font-family="'Bricolage Grotesque',Figtree,sans-serif" font-weight="700" font-size="20" text-anchor="middle"><text x="17.1" y="39">N</text><text x="33.1" y="39">O</text><text x="47.8" y="39">Z</text></g></svg>`;
 const PCOLS=['#3347E0','#E8873A','#2E9E78','#C250A5','#D4574B','#D9A62E','#2E9BC9','#8A5CD6'];
 function setCol(k,c){act(async()=>{await savePeople({[k]:{c}});render();openSettings()})}
 function pcard(k){const cur=(st.pc[k]||getComputedStyle(document.documentElement).getPropertyValue(k==='a'?'--a':'--b')).trim().toLowerCase();
@@ -462,15 +467,15 @@ function sheet(){const _t=$('ttl'),_d=$('dt');if(_t)st.title=_t.value;if(_d&&_d.
  <button class="save" id="save">${st.editId?'Guardar alterações':'Guardar '+(st.kind==='inc'?'receita':'despesa')}</button>${st.editId?`<button class="del" data-del="${st.editId}">Apagar movimento</button>`:''}`}
 const TYN={Bank:'Banco',Savings:'Poupança',Cash:'Dinheiro',Spending:'Gastos',Debt:'Dívida'};function accSheet(){const e=st.ed,TY=['Bank','Savings','Cash','Spending','Debt'];
  $('sheet').innerHTML=`<div class="grab"></div><h2 style="font-size:22px;margin-bottom:6px">${e.id?'Editar conta':'Nova conta'}</h2>
- <div class="chips" style="margin-top:10px">${TY.map(x=>`<button class="chip ${e.t===x?'on':''}" data-t="${x}">${TYN[x]}</button>`).join('')}</div>
- <div class="f"><span>Nome</span><input id="an" value="${e.n.replace(/"/g,'&quot;')}" placeholder="Ex.: Poupança para férias" maxlength="30"></div>
+ <div class="gf" style="padding:0;margin:12px 0 14px"><label>Nome da conta<input id="an" value="${e.n.replace(/"/g,'&quot;')}" placeholder="O nome que quiseres" maxlength="30"></label></div>
+ <div class="sm mute" style="margin-bottom:8px">Tipo (opcional, é só uma etiqueta)</div><div class="chips">${TY.map(x=>`<button class="chip ${e.t===x?'on':''}" data-t="${x}" aria-pressed="${e.t===x}">${TYN[x]}</button>`).join('')}</div>
  <div class="f"><span>Saldo inicial (€)</span><span><input id="ao" inputmode="text" autocomplete="off" value="${e.open}" placeholder="0 ou -250"></span></div>
  <div class="sm mute" style="margin:-4px 0 8px">Usa o sinal menos para dívidas, por exemplo -250.</div>
  ${e.id?`<div class="sm mute" style="margin:-4px 0 8px">Saldo atual: ${eurS(bal(e.id))}. Se mudares o saldo inicial, este muda no mesmo valor.</div>`:''}
- <div class="sm mute" style="margin:12px 0 6px">Plano para esta conta</div><div class="seg">${[['none','Nenhum'],['goal','Objetivo'],['budget','Orçamento mensal']].map(([k,n])=>`<button data-gt="${k}" class="${e.gt===k?'on':''}">${n}</button>`).join('')}</div>${e.gt!=='none'?`<div class="f"><span>Valor (€)</span><span><input id="ag" inputmode="decimal" value="${e.ga}"></span></div>`:''}
+ <div class="sm mute" style="margin:12px 0 6px">Plano para esta conta</div><div class="seg">${[['none','Nenhum'],['goal','Objetivo'],['budget','Orçamento mensal']].map(([k,n])=>`<button data-gt="${k}" class="${e.gt===k?'on':''}">${n}</button>`).join('')}</div>${e.gt!=='none'?`<div class="f"><span>${e.gt==='goal'?'Chegar a (€)':'Valor por mês (€)'}</span><span><input id="ag" inputmode="decimal" value="${e.ga}"></span></div>${e.gt==='goal'?'<div class="sm mute">Para pagar uma dívida, põe 0. A barra mostra quanto falta.</div>':''}`:''}
  <button class="save" id="asave">Guardar conta</button>${e.id?'<button class="del" id="adel">Apagar conta</button>':''}`}
 function readAcc(){st.ed.n=$('an').value;st.ed.open=$('ao').value.trim();if($('ag'))st.ed.ga=$('ag').value.trim()}
-function openAcc(id){const a=ACC.find(x=>x.id===id);st.ed=a?{id,n:a.n,open:String(a.open/100).replace('.',','),vis:a.o,t:a.ty||'Bank',gt:a.gt||'none',ga:a.ga?String(a.ga/100).replace('.',','):''}:{id:null,n:'',open:'',vis:'a',t:'Bank',gt:'none',ga:''};accSheet();$('sheet').classList.add('on');$('scrim').classList.add('on')}
+function openAcc(id){const a=ACC.find(x=>x.id===id);st.ed=a?{id,n:a.n,open:String(a.open/100).replace('.',','),vis:a.o,t:a.ty||'',gt:a.gt||'none',ga:a.ga||a.gt==='goal'?String(a.ga/100).replace('.',','):''}:{id:null,n:'',open:'',vis:'a',t:'',gt:'none',ga:''};accSheet();$('sheet').classList.add('on');$('scrim').classList.add('on')}
 function openTr(id){const m=ACC,t=id?T.find(x=>x.id===id):null;if(m.length<2){toast('Adiciona primeiro uma segunda conta');return}
  st.tr={id:id||null,from:t?t.from:m[0].id,to:t?t.to:(m[1]||m[0]).id,d:t?t.d:TODAY};
  const opt=s=>m.map(a=>`<option value="${a.id}" ${s===a.id?'selected':''}>${a.n} (${eurS(bal(a.id))})</option>`).join('');
@@ -665,7 +670,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.dataset.pf){readPay();st.pay.from=b.dataset.pf;paySheet()}
  else if(b.dataset.edit){openAcc(b.dataset.edit)}
  else if(b.dataset.addacc){openAcc(null)}
- else if(b.dataset.t){readAcc();st.ed.t=b.dataset.t;accSheet()}
+ else if(b.dataset.t){readAcc();const e=st.ed;e.t=e.t===b.dataset.t?'':b.dataset.t;if(e.t==='Debt'&&e.gt==='none'){e.gt='goal';e.ga='0'}accSheet()}
  else if(b.dataset.edtx){openEdit(b.dataset.edtx)}
  else if(b.id==='psave'){confirmPay()}
  else if(b.dataset.del){if(b.dataset.armed){act(async()=>{const id=b.dataset.del,l=await linkId(id);await undoable([],ROWS.has(l)?[id,l]:[id],'Movimento apagado',()=>{close();render()})})}else{b.dataset.armed='1';b.textContent='Toca outra vez para apagar';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='Apagar'}},3000)}}
@@ -693,7 +698,9 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   const d=$('tdt').value||x.d;act(async()=>{await commit([{id:x.id||uuid(),shared:false,rec:{type:'tx',by:ME,kind:'tr',t:'Transfer',amt:A,from:x.from,to:x.to,d}}]);close();render();toast('Transferência guardada')})}
  else if(b.id==='asave'){readAcc();const n=st.ed.n.trim();if(!n){toast('Dá um nome à conta');return}
   const e=st.ed,o=centsS(e.open),g=e.gt==='none'?0:cents(e.ga);if(o===null){toast('O saldo inicial deve ser um número, como 250 ou -250');return}
-  if(e.gt!=='none'&&!g){toast('Escreve o valor do plano');return}
+  if(e.t==='Debt'&&o>0){toast('Numa dívida, o saldo inicial leva sinal menos, por exemplo -250',4000);return}
+  const zero=e.gt==='goal'&&/^0+([.,]0{0,2})?$/.test(e.ga.trim());if(e.gt!=='none'&&!g&&!zero){toast('Escreve o valor do plano');return}
+  if(zero&&e.t!=='Debt'&&o>=0&&!(e.id&&bal(e.id)<0)){toast('O objetivo 0 é para dívidas. Põe o saldo inicial negativo, por exemplo -250',4000);return}
   act(async()=>{await commit([{id:e.id||uuid(),shared:false,rec:{type:'acc',n,open:o,ty:e.t,gt:e.gt,ga:g}}]);close();render();toast('Conta guardada')})}
  else if(b.id==='adel'){const id=st.ed.id;if(T.some(t=>onAcc(t,id))||R.some(r=>r.acct===id)){toast('Esta conta tem movimentos, por isso não pode ser apagada',3500);return}
   if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para apagar';return}act(async()=>{await undoable([],[id],'Conta apagada',()=>{close();render()})})}

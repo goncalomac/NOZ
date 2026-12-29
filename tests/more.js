@@ -17,6 +17,14 @@ try{
  const D=n=>val(a,`(()=>{const x=new Date();x.setDate(x.getDate()+${n});return x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate())})()`),fut=await D(40);
  await exp(a,{t:'Futuro',d:fut,acct:await val(a,'ACC[0].id')});eq('future expense not in balance',await val(a,'bal(ACC[0].id)'),100000);
  eq('future counts on its day',await val(a,`(()=>{const t=TODAY;TODAY='${fut}';const b=bal(ACC[0].id);TODAY=t;return b})()`),99000);
+ // debt with goal 0, free names
+ await a.evaluate(()=>openAcc(null));await a.fill('#an','Carro da Ana 🚗');await a.click('[data-t=Debt]');await a.fill('#ao','5000');await a.click('#asave');await toast(a,'sinal menos');await a.fill('#ao','-5000');await a.waitForTimeout(300);await a.screenshot({path:S+'30-acc.png'});eq('debt suggests goal 0',await a.inputValue('#ag'),'0');await a.click('#asave');await toast(a,'Conta guardada');await closed(a);
+ const car="ACC.find(x=>x.n.startsWith('Carro'))",pr=()=>val(a,`(p=>[Math.round(p.pct*100),p.t,p.s].map(x=>String(x).replace(/\\s/g,' ')))(prog(${car}))`);eq('own name kept',await val(a,car+'.n'),'Carro da Ana 🚗');eq('debt starts empty',await pr(),['0','Faltam 5 000,00 €','Já pagaste 0,00 € de 5 000,00 €']);
+ const car1=await val(a,car+'.id'),y=await D(-1);const tid=await a.evaluate(async([c,y])=>{const id=uuid();await commit([{id,rec:txRec({kind:'inc',cat:'otherinc',t:'Prestação',amt:125000,d:y,acct:c})}]);return id},[car1,y]);eq('part paid',await pr(),['25','Faltam 3 750,00 €','Já pagaste 1 250,00 € de 5 000,00 €']);
+ await a.evaluate(()=>{st.space='me';st.tab='accounts';render()});await a.waitForTimeout(350);await a.screenshot({path:S+'31-accs.png'});await a.evaluate(()=>openAcc(ACC.find(x=>x.n.startsWith('Carro')).id));eq('goal 0 shown when editing',await a.inputValue('#ag'),'0');await a.click('[data-t=Debt]');eq('type can be removed',await a.$('.chip.on[data-t]'),null);await a.click('#asave');await toast(a,'Conta guardada');await closed(a);
+ const t2=await a.evaluate(async([c,y])=>{const id=uuid();await commit([{id,rec:txRec({kind:'inc',cat:'otherinc',t:'Resto',amt:375000,d:TODAY,acct:c})}]);return id},[car1,y]);eq('all paid',(await pr()).slice(0,2),['100','Dívida paga']);
+ await a.evaluate(()=>openAcc(ACC[0].id));await a.click('[data-gt=goal]');await a.fill('#ag','0');await a.click('#asave');await toast(a,'é para dívidas');await a.click('#sx');await closed(a);
+ await a.evaluate(async ids=>{await commit([],ids);render()},[tid,t2,car1]);
  // 9. month by month
  await exp(a,{t:'MesPassado',d:await val(a,"addM(TODAY.slice(0,7),-1)+'-10'"),acct:await val(a,'ACC[0].id')});await exp(a,{t:'Hoje',acct:await val(a,'ACC[0].id')});
  await a.click('[data-tab=txs]');const names=()=>a.$$eval('#main .row .t b',x=>x.map(e=>e.firstChild.textContent));eq('this month only',await names(),['Hoje']);await a.screenshot({path:S+'20-mov.png'});await a.click('[data-tm="-1"]');eq('month before',await names(),['MesPassado']);
