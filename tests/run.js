@@ -108,6 +108,10 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  await a.click('#fab');await a.click('#sx');await closed(a);await a.waitForTimeout(100);await a.click('#fab');await a.waitForTimeout(200);eq('panel reopens after closing',await val(a,'document.querySelector("#sheet").classList.contains("on")'),true);await a.click('#sx');await closed(a);
  await a.click('[data-tab=home]');eq('NOZ title, no logo',[await a.textContent('.top0'),await a.$('#app .logo')],['NOZ',null]);
  await a.evaluate(()=>openEdit(T.find(t=>t.shared).id));await a.waitForTimeout(400);await a.screenshot({path:S+'10-edit.png'});await a.click('#sx');await closed(a);
+ // income per month
+ await a.evaluate(()=>{st.space='me';st.tab='home';st.gr=6;render()});await a.click('[data-gk=inc]');const bars=()=>a.$$eval('svg[aria-label$="por mês"] rect',x=>x.filter(e=>+e.getAttribute('height')>0).length);
+ eq('income chart',[await a.textContent('.sec'),await bars(),await a.$$eval('[data-gc]',x=>x.every(b=>b.dataset.gc==='all'||CAT[b.dataset.gc][3]==='inc'))],['Receitas por mês',1,true]);await a.evaluate(()=>document.querySelector('[data-gk]').scrollIntoView({block:'center'}));await a.screenshot({path:S+'12-inc.png'});
+ await a.click('[data-gc=salary]');eq('income by category',await bars(),1);await a.click('[data-gk=exp]');eq('back to spending',[await a.textContent('.sec'),await val(a,'st.gc')],['Gastos por mês',null]);await a.click('[data-gk=inc]');await a.click('[data-sp=together]');eq('no private income in together',[await a.textContent('.sec'),await a.$('[data-gk]')],['Gastos por mês',null]);
  // every screen renders
  for(const p of[a,r])for(const s of['me','partner','together'])for(const t of['home','txs','cal','accounts','more'])await p.evaluate(([s,t])=>{st.space=s;st.tab=t;render()},[s,t]);
  await a.evaluate(()=>openSettings());await Promise.all([a.waitForNavigation(),a.click('#s-out')]);await a.waitForSelector('#f-login');eq('signed out, keys wiped',await val(a,'KEYS===null&&ROWS.size===0'),true);await a.reload();await a.waitForSelector('#f-login');

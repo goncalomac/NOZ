@@ -299,19 +299,19 @@ function switcher(){const o=[['me',U.a,'one'],['partner',U.b,'two'],['together',
  return `<div class="sw" role="tablist">${o.map(([k,n,c])=>`<button class="${st.space===k?'on':''}" data-sp="${k}"><span class="dots ${c}"><i></i><i></i></span>${n}</button>`).join('')}</div>`}
 function lockNote(){return st.space==='partner'?`<div class="lock">🔒 <span class="sm">Aqui só vês a parte de ${U.b} nas despesas partilhadas. As contas privadas continuam privadas.</span></div>`:''}
 
-function chartCard(sp){const cc=st.gc,gs=st.gs,sub=cc?kids(cc):[],ex=view(sp).filter(t=>t.kind==='exp'&&t.d<=TODAY);
+function chartCard(sp){const kd=sp==='me'&&st.gk==='inc'?'inc':'exp';if(st.gc&&(!CAT[st.gc]||CAT[st.gc][3]!==kd))st.gc=st.gs=null;const cc=st.gc,gs=st.gs,sub=cc?kids(cc):[],ex=view(sp).filter(t=>t.kind===kd&&t.d<=TODAY);
  const by={};ex.filter(t=>(!cc||topOf(t.cat)===cc)&&(!gs||t.cat===gs)).forEach(t=>{const k=t.d.slice(0,7);by[k]=(by[k]||0)+t.my});
  const cur=TODAY.slice(0,7);let [y,m]=cur.split('-').map(Number),ms=[];for(let i=0;i<st.gr;i++){ms.unshift(y+'-'+String(m).padStart(2,'0'));m--;if(m<1){m=12;y--}}const vals=ms.map(k=>by[k]||0),mx=Math.max(...vals,1),mag=10**Math.floor(Math.log10(mx)),top=[1,1.5,2,3,4,5,6,8,10].find(f=>f*mag>=mx)*mag;
- const W=340,H=190,L=52,Rt=8,T=14,B=26,pw=W-L-Rt,ph=H-T-B,sl=pw/ms.length,bw=Math.min(40,sl*.6),color=cc?col(gs||cc):'var(--brand)';
+ const W=340,H=190,L=52,Rt=8,T=14,B=26,pw=W-L-Rt,ph=H-T-B,sl=pw/ms.length,bw=Math.min(40,sl*.6),color=cc?col(gs||cc):kd==='inc'?'var(--ok)':'var(--brand)';
  const fk=v=>(v>=100000?(v/100000).toFixed(1).replace('.0','').replace('.',',')+NB+'mil':Math.round(v/100))+NB+'€';
  let svg=[0,.5,1].map(f=>{const yy=T+ph-ph*f;return `<line x1="${L}" x2="${W-Rt}" y1="${yy}" y2="${yy}" style="stroke:var(--line)"/><text x="${L-6}" y="${yy+4}" text-anchor="end" font-size="10" style="fill:var(--mute)">${fk(top*f)}</text>`}).join('');
  ms.forEach((k,i)=>{const v=vals[i],h=v/top*ph,x=L+sl*i+(sl-bw)/2,lab=cap(new Date(k+'-01T12:00').toLocaleDateString('pt-PT',{month:'short'})).replace('.','');
   svg+=`<rect x="${x}" y="${T+ph-h}" width="${bw}" height="${h}" rx="5" style="fill:${color}"/>${ms.length<=8&&v?`<text x="${x+bw/2}" y="${T+ph-h-4}" text-anchor="middle" font-size="10" style="fill:var(--ink)">${fk(v)}</text>`:''}<text x="${x+bw/2}" y="${H-8}" text-anchor="middle" font-size="${ms.length>8?9:11}" style="fill:var(--mute)">${lab}</text>`});
  const row=h=>`<div class="atabs" style="margin:0 -16px 10px;padding:0 16px">${h}</div>`;
- const ks=Object.keys(CAT).filter(k=>!CAT[k][4]&&CAT[k][3]==='exp');
- return `<div class="sec">Gastos por mês</div><div class="card"><div class="seg" style="margin-bottom:10px"><button data-gr="6" class="${st.gr===6?'on':''}">6 meses</button><button data-gr="12" class="${st.gr===12?'on':''}">12 meses</button></div>${row(`<button class="chip ${!cc?'on':''}" data-gc="all">Todas</button>${ks.map(k=>`<button class="chip ${cc===k?'on':''}" data-gc="${k}">${CAT[k][1]} ${CAT[k][0]}</button>`).join('')}`)}
+ const ks=Object.keys(CAT).filter(k=>!CAT[k][4]&&CAT[k][3]===kd);
+ return `<div class="sec">${kd==='inc'?'Receitas':'Gastos'} por mês</div><div class="card">${sp==='me'?`<div class="seg" style="margin-bottom:10px"><button data-gk="exp" class="${kd==='exp'?'on':''}">Gastos</button><button data-gk="inc" class="${kd==='inc'?'on':''}">Receitas</button></div>`:''}<div class="seg" style="margin-bottom:10px"><button data-gr="6" class="${st.gr===6?'on':''}">6 meses</button><button data-gr="12" class="${st.gr===12?'on':''}">12 meses</button></div>${row(`<button class="chip ${!cc?'on':''}" data-gc="all">Todas</button>${ks.map(k=>`<button class="chip ${cc===k?'on':''}" data-gc="${k}">${CAT[k][1]} ${CAT[k][0]}</button>`).join('')}`)}
  ${sub.length?row(`<button class="chip ${!gs?'on':''}" data-gs="all">Tudo em ${CAT[cc][0]}</button>${sub.map(k=>`<button class="chip ${gs===k?'on':''}" data-gs="${k}">${CAT[k][1]} ${CAT[k][0]}</button>`).join('')}`):''}
- <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="Dinheiro gasto por mês">${svg}</svg></div>`}
+ <svg viewBox="0 0 ${W} ${H}" width="100%" role="img" aria-label="${kd==='inc'?'Dinheiro recebido':'Dinheiro gasto'} por mês">${svg}</svg></div>`}
 function home(){const sp=st.space,l=month(view(sp));
  const inc=sum(l.filter(t=>t.kind==='inc').map(t=>t.my)),exp=sum(l.filter(t=>t.kind==='exp').map(t=>t.my));
  let head,lbl;
@@ -649,6 +649,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
    await commit([{id,shared:true,rec:{type:'ev',by:ME,who:e.who,t:e.t.trim(),d:e.d,time:e.time,end:e.end,note:e.note.trim(),rep:e.rep,until:e.until}}],flip?[o.id]:[]);
    st.cal.d=e.d;st.cal.m=e.d.slice(0,7);close();render();toast(e.id?'Evento guardado':'Evento adicionado')})}
  else if(b.dataset.evdel){if(b.dataset.armed){act(async()=>{await undoable([],[b.dataset.evdel],'Evento apagado',()=>{close();render()})})}else{b.dataset.armed='1';const lb=b.textContent;b.textContent='Toca outra vez para apagar';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=lb}},3000)}}
+ else if(b.dataset.gk){const a=$('main').scrollTop;st.gk=b.dataset.gk;st.gc=st.gs=null;render();$('main').scrollTop=a}
  else if(b.dataset.gr){const a=$('main').scrollTop,w=window.scrollY;st.gr=+b.dataset.gr;render();$('main').scrollTop=a;window.scrollTo(0,w)}
  else if(b.dataset.gc||b.dataset.gs){const a=$('main').scrollTop,w=window.scrollY;if(b.dataset.gc){st.gc=b.dataset.gc==='all'?null:b.dataset.gc;st.gs=null}else st.gs=b.dataset.gs==='all'?null:b.dataset.gs;render();$('main').scrollTop=a;window.scrollTo(0,w)}
  else if(b.dataset.af){st.af=b.dataset.af;render()}
