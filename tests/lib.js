@@ -1,5 +1,5 @@
 const http=require('http'),fs=require('fs'),path=require('path'),{Pool}=require('pg'),{chromium}=require('playwright');
-const pool=new Pool({host:'127.0.0.1',port:5544,user:'postgres',database:'postgres'});
+const pool=new Pool({host:'127.0.0.1',port:5544,user:'postgres',database:process.env.NOZ_DB||'postgres'});
 const ROOT=path.join(__dirname,'..'),HOST='cwfqmdopuaefshunxupr.supabase.co';
 const USERS={'ana@example.com':['11111111-1111-4111-8111-111111111111','test-ana'],'rui@example.com':['22222222-2222-4222-8222-222222222222','test-rui'],'eve@example.com':['33333333-3333-4333-8333-333333333333','test-eve']};
 const socks=new Set();const b=o=>Buffer.from(JSON.stringify(o)).toString('base64url');

@@ -18,7 +18,7 @@ const centsS=v=>{const s=String(v||'').trim().replace('−','-'),neg=s[0]==='-',
 const clean=s=>String(s==null?'':s).replace(/</g,'‹').replace(/>/g,'›').replace(/"/g,'”');
 const okDate=d=>/^\d{4}-\d\d-\d\d$/.test(d||'');
 const other=u=>u==='a'?'b':'a';
-const ls={get(k){try{return localStorage.getItem('noz.'+k)||''}catch(e){return ''}},set(k,v){try{localStorage.setItem('noz.'+k,v)}catch(e){}}};
+const ls={get(k){try{return localStorage.getItem('noz.'+k)||''}catch(e){return ''}},set(k,v){try{localStorage.setItem('noz.'+k,v)}catch(e){}},del(k){try{localStorage.removeItem('noz.'+k)}catch(e){}}};
 
 /* ---------- encryption: PBKDF2 (310,000 rounds) + AES-GCM. Do not change: old data would become unreadable. ---------- */
 const ROUNDS=310000,te=new TextEncoder(),td=new TextDecoder();
@@ -28,8 +28,8 @@ async function makeKey(pass,salt){const k=await crypto.subtle.importKey('raw',te
  return crypto.subtle.deriveKey({name:'PBKDF2',hash:'SHA-256',salt:te.encode(salt),iterations:ROUNDS},k,{name:'AES-GCM',length:256},false,['encrypt','decrypt'])}
 const privSalt=()=>'noz|v1|private|'+ME,sharedSalt=()=>'noz|v1|shared|cwfqmdopuaefshunxupr';
 const aad=(id,sh)=>te.encode('noz|'+id+'|'+(sh?'shared':'private'));
-async function seal(id,sh,rec){const iv=crypto.getRandomValues(new Uint8Array(12));
- const c=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(id,sh)},sh?KEYS.shared:KEYS.priv,te.encode(JSON.stringify(rec)));
+async function seal(id,sh,rec,key){const iv=crypto.getRandomValues(new Uint8Array(12));
+ const c=await crypto.subtle.encrypt({name:'AES-GCM',iv,additionalData:aad(id,sh)},key||(sh?KEYS.shared:KEYS.priv),te.encode(JSON.stringify(rec)));
  return 'n1.'+b64(iv)+'.'+b64(new Uint8Array(c))}
 async function unseal(r,key){const p=String(r.blob).split('.');if(p[0]!=='n1'||p.length!==3)throw new Error('format');
  const c=await crypto.subtle.decrypt({name:'AES-GCM',iv:unb64(p[1]),additionalData:aad(r.id,r.shared)},key||(r.shared?KEYS.shared:KEYS.priv),unb64(p[2]));
@@ -42,42 +42,98 @@ const spId=()=>fixedId('sharedpass|'+ME);
 const linkId=tx=>fixedId('link|'+ME+'|'+tx);
 
 /* ---------- optional: keep the (non-exportable) keys on this phone ---------- */
-const kdb=()=>new Promise((ok,no)=>{const q=indexedDB.open('noz',1);q.onupgradeneeded=()=>q.result.createObjectStore('keys');q.onsuccess=()=>ok(q.result);q.onerror=()=>no(q.error)});
-async function kv(mode,fn){const d=await kdb();try{return await new Promise((ok,no)=>{const t=d.transaction('keys',mode),q=fn(t.objectStore('keys'));t.oncomplete=()=>ok(q.result);t.onerror=()=>no(t.error)})}finally{d.close()}}
-const keysSave=()=>kv('readwrite',s=>s.put(KEYS,ME)),keysLoad=()=>kv('readonly',s=>s.get(ME)).catch(()=>null),keysForget=()=>kv('readwrite',s=>s.clear()).catch(()=>{});
+const kdb=()=>new Promise((ok,no)=>{const q=indexedDB.open('noz',2);q.onupgradeneeded=()=>['keys','data'].forEach(n=>q.result.objectStoreNames.contains(n)||q.result.createObjectStore(n));q.onsuccess=()=>{q.result.onversionchange=()=>q.result.close();ok(q.result)};q.onerror=()=>no(q.error)});
+async function kv(store,mode,fn){const d=await kdb();try{return await new Promise((ok,no)=>{const t=d.transaction(store,mode),q=fn(t.objectStore(store));t.oncomplete=()=>ok(q&&q.result);t.onerror=t.onabort=()=>no(t.error)})}finally{d.close()}}
+const keysSave=()=>kv('keys','readwrite',s=>s.put(KEYS,ME)),keysLoad=()=>kv('keys','readonly',s=>s.get(ME)).catch(()=>null),keysForget=()=>kv('keys','readwrite',s=>s.clear()).catch(()=>{});
+/* A copy of the rows (still encrypted) stays on the phone, plus the changes waiting for internet. */
+const dGet=k=>kv('data','readonly',s=>s.get(ME+'|'+k)).catch(()=>null),dPut=(k,v)=>kv('data','readwrite',s=>s.put(v,ME+'|'+k));
+let OUT=[],SEEN=null,oldPriv=null,cacheT=null;
+const rawOf=r=>({id:r.id,owner:r.owner,shared:r.shared,created_at:r.created_at,blob:r.blob});
+function cacheRows(){clearTimeout(cacheT);const me=ME;cacheT=setTimeout(()=>{if(ME===me&&KEYS)dPut('rows',[...ROWS.values()].map(rawOf)).catch(()=>{})},150)}
+const saveSeen=()=>dPut('seen',[...SEEN.values()]).catch(()=>{});
+async function loadLocal(){OUT=await dGet('out')||[];const v=await dGet('seen');SEEN=v?new Map(v.map(r=>[r.id,r])):null;return await dGet('rows')||[]}
 
 /* ---------- database ---------- */
 function nice(e){const m=String(e&&e.message||e||'');
  if(/fetch|network|load failed/i.test(m)||navigator.onLine===false)return 'Sem ligação ao servidor. Verifica a internet e tenta outra vez.';
  if(e&&(e.code==='PGRST301'||/jwt/i.test(m)))return 'A tua sessão expirou. Entra outra vez.';
  if(e&&e.code==='42501')return 'O servidor recusou. Este email pode não estar na lista autorizada.';
- return m||'Algo correu mal.'}
+ return m==='offline'?'Sem ligação ao servidor. Verifica a internet e tenta outra vez.':m||'Algo correu mal.'}
+// Every request goes through here: it gives up after a few seconds and says when there is no internet.
+const OFF=new Error('offline'),NOLOGIN=new Error('nologin'),RELOCK=new Error('relock');
+const isOff=e=>e===OFF||e.status===0||e.status>=500||/fetch|network|load failed|abort/i.test(String(e.message||''));
+async function req(q,ms=8000){if(navigator.onLine===false)throw OFF;const c=new AbortController();let t;const late=new Promise((_,no)=>{t=setTimeout(()=>{c.abort();no(OFF)},ms)});
+ try{return await Promise.race([late,(async()=>{const{data:{session},error}=await sb.auth.getSession();if(!session)throw error?OFF:NOLOGIN;
+   const x=await q(c.signal);if(x.error)throw Object.assign(new Error(x.error.message||'erro'),{code:x.error.code,status:x.status});return x.data})()])}finally{clearTimeout(t)}}
 async function fetchRows(){const out=[];let last=null; // pages, so there is no 1,000 row limit
- for(;;){let q=sb.from('items').select('id,owner,shared,blob,created_at').order('id').limit(1000);if(last)q=q.gt('id',last);
-  const{data,error}=await q;if(error)throw error;if(!data.length)return out;out.push(...data);last=data[data.length-1].id}}
+ for(;;){const data=await req(g=>{let q=sb.from('items').select('id,owner,shared,blob,created_at').order('id').limit(1000);if(last)q=q.gt('id',last);return q.abortSignal(g)},20000);
+  if(!data.length)return out;out.push(...data);last=data[data.length-1].id}}
 let changes=0;
-async function reload(){for(let i=0;i<3;i++){const c=changes,raw=await fetchRows();if(c!==changes&&i<2)continue;return openRows(raw)}}
-async function openRows(raw){const got=await Promise.all(raw.map(r=>unseal(r).then(rec=>({...r,blob:null,rec}),()=>null)));
- ROWS.clear();got.forEach(r=>r&&ROWS.set(r.id,r));BAD=got.filter(r=>!r).length;rebuild()}
-// Saves first, then updates the screen, so what you see is really stored.
-async function commit(ups,dels,insertOnly){changes++;
- if(ups.length){const rows=await Promise.all(ups.map(async u=>({id:u.id,owner:ROWS.has(u.id)?ROWS.get(u.id).owner:ME,shared:!!u.shared,blob:await seal(u.id,!!u.shared,u.rec)})));
-  const t=sb.from('items'),{data,error}=await(insertOnly?t.insert(rows):t.upsert(rows)).select('id,owner,shared,created_at');if(error)throw error;
-  data.forEach(d=>ROWS.set(d.id,{...d,rec:ups.find(u=>u.id===d.id).rec}))}
- if(dels&&dels.length){const{error}=await sb.from('items').delete().in('id',dels);if(error){rebuild();throw error}dels.forEach(i=>ROWS.delete(i))}
- changes++;rebuild()}
+async function reload(){for(let i=0;i<3;i++){const c=changes,raw=await fetchRows();if(c!==changes&&i<2)continue;
+  if(!raw.length&&ROWS.size&&!await req(g=>sb.rpc('is_member').abortSignal(g)))throw NOLOGIN;return openRows(raw)}}
+async function openRows(raw){const m=new Map(raw.map(r=>[r.id,r])),chk=await fixedId('check|'+ME);
+ for(const op of OUT){op.rows.forEach(r=>{const o=m.get(r.id);m.set(r.id,{...r,created_at:o?o.created_at:op.at})});op.dels.forEach(d=>m.delete(d))}
+ const got=await Promise.all([...m.values()].map(async r=>{const o=ROWS.get(r.id);if(o&&o.blob===r.blob&&o.shared===r.shared)return{...rawOf(r),rec:o.rec};return unseal(r).then(rec=>({...rawOf(r),rec}),()=>r.id===chk?RELOCK:null)}));
+ if(got.includes(RELOCK)){newRows=raw;throw RELOCK}
+ ROWS.clear();got.forEach(r=>r&&ROWS.set(r.id,r));BAD=got.filter(r=>!r).length;rebuild();cacheRows()}
+async function send(op,ms){let back=[];
+ if(op.rows.length)back=await req(g=>{const t=sb.from('items');return(op.ins?t.insert(op.rows):t.upsert(op.rows)).select('id,owner,shared,created_at').abortSignal(g)},ms);
+ if(op.dels.length)await req(g=>sb.from('items').delete().in('id',op.dels).abortSignal(g),ms);return back}
+const waiting=()=>OUT.filter(o=>!o.err);let flushing=null;
+const flush=()=>flushing||(flushing=(async()=>{for(const op of OUT.slice()){try{await send(op)}catch(e){if(isOff(e)||e===NOLOGIN)return;if(e.code!=='23505'){op.err=nice(e);await dPut('out',OUT);continue}}OUT=OUT.filter(o=>o!==op);await dPut('out',OUT)}})().finally(()=>{flushing=null}));
+// Saves to the server. Without internet the change waits on this phone, encrypted, and goes out later.
+// must: only for steps that cannot wait.
+async function commit(ups,dels=[],insertOnly,must){changes++;
+ const rows=await Promise.all(ups.map(async u=>({id:u.id,owner:u.owner||(ROWS.has(u.id)?ROWS.get(u.id).owner:ME),shared:!!u.shared,blob:await seal(u.id,!!u.shared,u.rec)})));
+ const op={rows,dels,ins:!!insertOnly,at:new Date().toISOString()};let back=null;
+ if(!must&&waiting().length&&!st.off)await flush();
+ if(must||!waiting().length){try{back=await send(op);st.off=false}catch(e){if(must||!isOff(e))throw e;st.off=true}}
+ if(!back){OUT.push(op);await dPut('out',OUT)}
+ rows.forEach((x,i)=>{const b=back&&back.find(d=>d.id===x.id),o=ROWS.get(x.id);ROWS.set(x.id,{...x,created_at:b?b.created_at:o?o.created_at:op.at,rec:ups[i].rec})});dels.forEach(i=>ROWS.delete(i));
+ if(SEEN){rows.forEach(x=>x.shared&&SEEN.set(x.id,rawOf(ROWS.get(x.id))));dels.forEach(i=>SEEN.delete(i));saveSeen()}
+ changes++;rebuild();cacheRows()}
+// Same as commit, but shows "Anular" for a few seconds.
+async function undoable(ups,dels,msg,after){const ids=[...new Set([...ups.map(u=>u.id),...dels])],was=ids.map(i=>ROWS.get(i)).filter(Boolean).map(r=>({id:r.id,owner:r.owner,shared:r.shared,rec:r.rec})),fresh=ids.filter(i=>!was.some(w=>w.id===i));
+ await commit(ups,dels);after();toast(msg,7000,()=>act(async()=>{await commit(was,fresh);refresh();if($('sheet').classList.contains('on')&&$('cat-list'))openCats(st.ck);toast('Anulado')}))}
 async function act(fn){if(busy)return;busy=true;document.body.classList.add('busy');
  try{await fn()}catch(e){console.error(e);toast('Não foi guardado. '+nice(e),4500)}finally{busy=false;document.body.classList.remove('busy')}}
 let evq=Promise.resolve();
 function onChange(p){changes++;evq=evq.then(async()=>{if(!KEYS)return;
   if(p.eventType==='DELETE')ROWS.delete(p.old.id);
-  else{const r=p.new;try{ROWS.set(r.id,{...r,blob:null,rec:await unseal(r)})}catch(e){if(!ROWS.has(r.id))BAD++}}
-  rebuild();refresh()}).catch(e=>console.error(e))}
+  else{const r=p.new;try{if(OUT.some(o=>o.rows.some(x=>x.id===r.id)||o.dels.includes(r.id)))return;ROWS.set(r.id,{...rawOf(r),rec:await unseal(r)})}catch(e){sync();return}}
+  rebuild();cacheRows();refresh()}).catch(e=>console.error(e))}
 async function refresh(){if(!KEYS)return;const q=document.activeElement&&document.activeElement.id==='q',m=$('main'),y=m.scrollTop,p=q?$('q').selectionStart:0;render();m.scrollTop=y;if(q){$('q').focus();try{$('q').setSelectionRange(p,p)}catch(e){}}}
-async function resync(){if(!KEYS||busy)return;const n=today();if(n!==TODAY){if(st.hm===TODAY.slice(0,7))st.hm=n.slice(0,7);TODAY=n}
- try{await reload();refresh()}catch(e){toast(nice(e),3500)}}
+let syncing=false;
+async function sync(){if(!KEYS||syncing||busy)return;syncing=true;const n=today();if(n!==TODAY){const k=TODAY.slice(0,7);if(st.hm===k)st.hm=n.slice(0,7);if(st.tm===k)st.tm=n.slice(0,7);TODAY=n}
+ try{await reload();const had=waiting().length;await flush();if(had)await reload();st.off=waiting().length>0;if(!chan){const{data:{session}}=await sb.auth.getSession();if(session&&KEYS)live(session.access_token)}}
+ catch(e){if(e===NOLOGIN){syncing=false;return kicked()}if(e===RELOCK){syncing=false;return relock()}if(isOff(e))st.off=true;else{console.error(e);toast(nice(e),3500)}}
+ finally{syncing=false}
+ if(KEYS){refresh();await news()}}
+setInterval(()=>{if(KEYS&&document.visibilityState==='visible'&&(st.off||waiting().length))sync()},20000);
+function kicked(){ls.del('me');wipe();gLogin('A tua sessão terminou. Entra outra vez.')}
+// The private passphrase was changed on another phone.
+let newRows=null;
+async function relock(){oldPriv=KEYS.priv;await keysForget();wipe();if(newRows)await dPut('rows',newRows).catch(()=>{});newRows=null;openStart('A tua frase privada foi mudada noutro telemóvel. Escreve a nova.')}
+
+/* ---------- what changed since the last time ---------- */
+const NEWS={tx:1,ev:1,rec:1};
+async function news(){if(!KEYS||document.visibilityState!=='visible'||$('sheet').classList.contains('on')||$('pop').classList.contains('on'))return;
+ const now=[...ROWS.values()].filter(r=>r.shared);if(!SEEN){SEEN=new Map(now.map(r=>[r.id,rawOf(r)]));saveSeen();return}
+ const L=[];for(const r of now){const o=SEEN.get(r.id);if(!NEWS[r.rec.type]||(o&&o.blob===r.blob))continue;if(!o?r.owner!==ME:r.rec.by!==ME)L.push({how:o?'mudou':'novo',id:r.id,type:r.rec.type})}
+ for(const o of SEEN.values())if(!ROWS.has(o.id)){try{const rec=await unseal(o);if(NEWS[rec.type])L.push({how:'apagado',type:rec.type,rec})}catch(e){}}
+ if(!KEYS)return;if(!L.length)return markSeen();
+ const line=x=>{let t,sub,ic='📅';
+  if(x.type==='ev'){const e=x.rec||EV.find(e=>e.id===x.id);if(!e)return'';t=clean(e.t);sub=okDate(e.d)?fmtD(e.d)+(e.time?', '+clean(e.time):''):''}
+  else if(x.type==='rec'){const e=x.rec||R.find(e=>e.id===x.id);if(!e)return'';t=clean(e.t);ic='🔁';sub='Movimento fixo, '+eur(e.amt)}
+  else{const e=x.rec||T.find(e=>e.id===x.id);if(!e)return'';t=e.kind==='pay'?'Pagamento entre os dois':clean(e.t);ic=e.kind==='pay'?'⇄':CAT[e.cat]?CAT[e.cat][1]:'📦';sub=eur(e.amt)+(okDate(e.d)?', '+fmtD(e.d):'')}
+  const h=`<span class="ic" style="background:var(--line);color:var(--ink)">${ic}</span><span class="t"><b>${t}</b><span class="sm mute">${sub}</span></span><span class="tag how-${x.how}">${x.how}</span>`;
+  return x.rec||x.type==='rec'?`<div class="row">${h}</div>`:`<button class="row" data-nw="${x.id}" data-nt="${x.type}">${h}</button>`};
+ $('pop').innerHTML=`<h2 style="font-size:22px">O que mudou</h2><p class="sm mute" style="margin:2px 0 8px">Desde a última vez que abriste a NOZ.</p><div class="poplist">${L.slice(0,60).map(line).join('')}</div>${L.length>60?`<p class="sm mute">E mais ${L.length-60}.</p>`:''}<button class="save" id="popok">Já vi</button>`;
+ $('pop').classList.add('on');$('scrim').classList.add('on')}
+function markSeen(){SEEN=new Map([...ROWS.values()].filter(r=>r.shared).map(r=>[r.id,rawOf(r)]));return saveSeen()}
+function popClose(){if(!$('pop').classList.contains('on'))return;$('pop').classList.remove('on');if(!$('sheet').classList.contains('on'))$('scrim').classList.remove('on');if(KEYS)markSeen()}
 function live(token){if(chan)sb.removeChannel(chan);if(token)sb.realtime.setAuth(token);let first=true;
- chan=sb.channel('items-live').on('postgres_changes',{event:'*',schema:'public',table:'items'},onChange).subscribe(s=>{if(s==='SUBSCRIBED'){if(!first)resync();first=false}})}
+ chan=sb.channel('items-live').on('postgres_changes',{event:'*',schema:'public',table:'items'},onChange).subscribe(s=>{if(s==='SUBSCRIBED'){if(!first)sync();first=false}})}
 
 /* ---------- records -> what the screens use. In the app 'a' is always me and 'b' my partner.
    Shared records say who wrote them (by), so the other phone swaps a and b when reading. ---------- */
@@ -105,6 +161,7 @@ function rebuild(){const all=[...ROWS.values()].sort((x,y)=>String(x.created_at)
 let myName='';
 const uuid=()=>crypto.randomUUID();
 // My own account for a shared entry is a separate private record: my partner's phone never receives it.
+const toLink=()=>T.filter(t=>t.shared&&t.kind==='exp'&&t.paid==='a'&&!(t.id in LINK));
 async function linkOps(tx,acct){const id=await linkId(tx);if(acct)return{ups:[{id,shared:false,rec:{type:'link',tx,acct}}],dels:[]};return{ups:[],dels:ROWS.has(id)?[id]:[]}}
 async function savePeople(ch){const p={a:{n:U.a,c:st.pc.a||''},b:{n:U.b,c:st.pc.b||''}};Object.keys(ch).forEach(k=>Object.assign(p[k],ch[k]));
  await commit([{id:await fixedId('people'),shared:true,rec:{type:'people',by:ME,a:p.a,b:p.b}}])}
@@ -117,7 +174,7 @@ function gLogin(msg){gate(`<form id="f-login" class="card gf"><h2>Entrar</h2><la
 function gWait(t){gate(`<p class="mute" style="text-align:center">${t}</p>`)}
 function gRetry(t){gate(`<div class="card gf"><p id="gmsg" class="gmsg neg" role="alert"></p><button class="save" id="g-retry">Tentar outra vez</button><button class="del" id="g-out">Terminar sessão</button></div>`);gmsg(t)}
 let need=null;
-function gUnlock(priv,shared,raw,msg,sp){need={priv,shared,raw,sp};
+function gUnlock(priv,shared,raw,msg,sp,cached){need={priv,shared,raw,sp,cached};
  const f=(id,t,isNew,h)=>`<label>${isNew?'Cria a tua ':''}${isNew?t.toLowerCase():t}<input id="${id}" type="password" autocomplete="off" required></label>${isNew?`<label>Repete<input id="${id}2" type="password" autocomplete="off" required></label>`:''}<p class="sm mute">${h}</p>`;
  gate(`<form id="f-unlock" class="card gf" autocomplete="off"><h2>${priv?'Desbloquear':'Define as tuas frases secretas'}</h2>
  ${f('g-pp','Frase privada',!priv,'Só para ti. Protege as tuas contas e os teus movimentos.')}
@@ -128,20 +185,27 @@ function gUnlock(priv,shared,raw,msg,sp){need={priv,shared,raw,sp};
  <p class="sm mute" style="margin-top:-6px">Se ativares isto, quem conseguir abrir o teu telemóvel consegue abrir a NOZ.</p>
  <p id="gmsg" class="gmsg neg" role="alert"></p><button class="save">${priv&&shared?'Desbloquear':'Guardar e abrir'}</button><button type="button" class="del" id="g-out">Terminar sessão</button></form>`);if(msg)gmsg(msg)}
 async function opens(rows,key){for(const r of rows){try{await unseal(r,key);return true}catch(e){}}return false}
-async function afterLogin(){gWait('A abrir…');const{data:{session}}=await sb.auth.getSession();if(!session)return gLogin();
- try{ME=session.user.id;myName=clean((session.user.email||'').split('@')[0]);myName=myName.charAt(0).toUpperCase()+myName.slice(1);
-  const m=await sb.rpc('is_member');if(m.error)throw m.error;
-  if(!m.data){await sb.auth.signOut();return gLogin('Este email não está na lista autorizada da NOZ.')}
-  const raw=await fetchRows(),pr=raw.filter(r=>!r.shared),sh=raw.filter(r=>r.shared),saved=await keysLoad();
-  if(saved&&pr.length&&sh.length&&await opens(pr,saved.priv)&&await opens(sh,saved.shared)){KEYS=saved;return enter(raw)}
-  const sid=await spId();gUnlock(pr.length>0,sh.length>0,raw,'',pr.some(r=>r.id===sid))}
- catch(e){console.error(e);gRetry(nice(e))}}
+async function unlockWith(raw,msg,cached){const pr=raw.filter(r=>!r.shared),sh=raw.filter(r=>r.shared),saved=await keysLoad();
+ if(saved&&pr.length&&sh.length&&await opens(pr,saved.priv)&&await opens(sh,saved.shared)){KEYS=saved;return enter(raw)}
+ const sid=await spId();gUnlock(pr.length>0,sh.length>0,raw,msg||'',pr.some(r=>r.id===sid),cached)}
+const setMe=(id,em)=>{ME=id;myName=clean((em||'').split('@')[0]);myName=myName.charAt(0).toUpperCase()+myName.slice(1)};
+async function afterLogin(msg){gWait('A abrir…');
+ try{const{data:{session},error}=await sb.auth.getSession();if(!session){if(error)throw error;return gLogin()}
+  setMe(session.user.id,session.user.email);
+  if(!await req(g=>sb.rpc('is_member').abortSignal(g))){await sb.auth.signOut();return gLogin('Este email não está na lista autorizada da NOZ.')}
+  await loadLocal();const raw=await fetchRows();ls.set('me',JSON.stringify([ME,session.user.email]));await unlockWith(raw,msg,false)}
+ catch(e){if(e===NOLOGIN)return gLogin();console.error(e);gRetry(nice(e))}}
+// Opens from the copy on this phone first, so it is quick and works without internet.
+async function openStart(msg){let me=null;try{me=JSON.parse(ls.get('me'))}catch(e){}
+ if(me&&me[0]){setMe(me[0],me[1]);const raw=await loadLocal();if(raw.length)return unlockWith(raw,msg,true)}
+ return afterLogin(msg)}
 async function doUnlock(){const pp=$('g-pp').value,n=need;let ps=n.sp?null:$('g-ps').value;const keep=$('g-keep').checked;
  for(const[isNew,v,id,nm]of[[!n.priv,pp,'g-pp','privada'],[!n.shared&&!n.sp,ps,'g-ps','partilhada']])if(isNew){
   if(v.length<12)return gmsg(`A frase ${nm} tem de ter pelo menos 12 caracteres. Algumas palavras ao acaso funcionam bem.`);
   if(v!==$(id+'2').value)return gmsg(`As duas frases ${nm}s não são iguais.`)}
  if(pp===ps)return gmsg('Usa duas frases diferentes.');
  gmsg('A desbloquear, demora uns segundos…',1);const a=await makeKey(pp,privSalt());
+ if(n.priv&&n.cached&&!await opens(n.raw.filter(r=>!r.shared),a)){try{n.raw=await fetchRows();n.cached=false;const sid=await spId();if(!n.raw.some(r=>r.id===sid))n.sp=false}catch(e){}}
  if(n.priv&&!await opens(n.raw.filter(r=>!r.shared),a))return gmsg('A frase privada não está certa.');
  if(n.sp){const sid=await spId();try{ps=(await unseal(n.raw.find(r=>r.id===sid),a)).p}catch(e){}}
  const again=()=>gUnlock(n.priv,n.shared,n.raw,'Escreve a frase partilhada mais uma vez.');
@@ -149,36 +213,54 @@ async function doUnlock(){const pp=$('g-pp').value,n=need;let ps=n.sp?null:$('g-
  const b=await makeKey(ps,sharedSalt());
  if(n.shared&&!await opens(n.raw.filter(r=>r.shared),b))return n.sp?again():gmsg('A frase partilhada não está certa.');
  KEYS={priv:a,shared:b};
- try{if(!n.priv)await commit([{id:await fixedId('check|'+ME),shared:false,rec:{type:'check'}}],[],true);
-  if(!n.shared)await commit([{id:await fixedId('check|shared'),shared:true,rec:{type:'check'}}],[],true);
+ try{if(!n.priv)await commit([{id:await fixedId('check|'+ME),shared:false,rec:{type:'check'}}],[],true,true);
+  if(!n.shared)await commit([{id:await fixedId('check|shared'),shared:true,rec:{type:'check'}}],[],true,true);
   if(!n.sp)await commit([{id:await spId(),shared:false,rec:{type:'sharedpass',p:ps}}])}
  catch(e){KEYS=null;if(e.code!=='23505')throw e;const raw=await fetchRows();return gUnlock(raw.some(r=>!r.shared),raw.some(r=>r.shared),raw,'A frase partilhada acabou de ser criada noutro telemóvel. Escreve essa.')}
  if(keep)await keysSave().catch(()=>{});else await keysForget();
- await enter(null)}
-async function enter(raw){if(raw)await openRows(raw);else await reload();need=null;$('gate').innerHTML='';$('gate').hidden=true;$('app').hidden=false;$('fab').hidden=false;st.tab='home';render();
- const{data:{session}}=await sb.auth.getSession();live(session&&session.access_token)}
-function wipe(){KEYS=null;ROWS.clear();T=[];ACC=[];R=[];EV=[];LINK={};st.space='me';st.q='';if(chan){sb.removeChannel(chan);chan=null}$('main').innerHTML='';$('sheet').innerHTML='';close()}
+ if(oldPriv){for(const op of OUT)for(const x of op.rows)if(!x.shared&&!await opens([x],KEYS.priv))try{x.blob=await seal(x.id,false,await unseal(x,oldPriv))}catch(e){}oldPriv=null;await dPut('out',OUT)}
+ if(!n.priv||!n.shared||!n.sp){try{n.raw=await fetchRows()}catch(e){}}
+ await enter(n.raw)}
+async function enter(raw){try{await openRows(raw)}catch(e){if(e===RELOCK)return relock();throw e}
+ need=null;$('gate').innerHTML='';$('gate').hidden=true;$('app').hidden=false;$('fab').hidden=false;st.tab='home';st.hm=st.tm=TODAY.slice(0,7);render();sync()}
+function wipe(){clearTimeout(cacheT);KEYS=null;ROWS.clear();T=[];ACC=[];R=[];EV=[];LINK={};st.space='me';st.q='';if(chan){sb.removeChannel(chan);chan=null}$('main').innerHTML='';$('sheet').innerHTML='';$('pop').classList.remove('on');close();toastOff()}
 function showSp(b){const r=[...ROWS.values()].find(x=>x.rec.type==='sharedpass'),t=$('sp-t');
  if(b.textContent==='Esconder'){openSettings();return}
  if(!r){t.textContent='Ainda não está guardada neste utilizador. Bloqueia a NOZ e desbloqueia-a outra vez para a guardar.';b.remove();return}
  t.textContent=r.rec.p;t.className='';t.style.cssText='font-weight:600;overflow-wrap:anywhere;user-select:text';b.textContent='Esconder'}
-async function lock(){await keysForget();wipe();await afterLogin()}
-async function signOut(){await keysForget();wipe();await sb.auth.signOut({scope:'local'});ME=null;gLogin()}
+async function lock(){await dPut('rows',[...ROWS.values()].map(rawOf)).catch(()=>{});await keysForget();wipe();await openStart()}
+async function signOut(b){if(OUT.length&&!b.dataset.sure){b.dataset.sure='1';b.textContent=`Tens ${OUT.length} por enviar. Toca outra vez para sair e perder`;return}
+ await keysForget();wipe();await Promise.all(['rows','out','seen'].map(k=>kv('data','readwrite',s=>s.delete(ME+'|'+k)).catch(()=>{})));ls.del('me');
+ await Promise.race([sb.auth.signOut({scope:'local'}).catch(()=>{}),new Promise(k=>setTimeout(k,3000))]);
+ try{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k))}catch(e){}location.reload()}
+/* ---------- change the private passphrase: every private row is locked again with the new key, in one step ---------- */
+function passSheet(){const f=(i,t)=>`<label>${t}<input id="${i}" type="password" autocomplete="off" required></label>`;
+ $('sheet').innerHTML=`<form id="f-pass" class="gf" style="padding:0" autocomplete="off"><h2 style="font-size:22px">Mudar a frase privada</h2>${f('np-0','Frase atual')}${f('np-1','Frase nova')}${f('np-2','Repete a frase nova')}<label class="ckl"><input id="np-show" type="checkbox"> Mostrar o que escrevo</label>
+ <p class="sm mute">Escreve a nova num sítio seguro antes de guardar. Ninguém a pode recuperar. Nos teus outros telemóveis, a NOZ vai pedir a nova.</p><p id="pmsg" class="gmsg neg" role="alert"></p><button class="save">Mudar frase</button></form>`;showSheet()}
+async function changePass(){const m=(t,ok)=>{const e=$('pmsg');if(e){e.textContent=t;e.className='gmsg'+(ok?' mute':' neg')}},[c,n,n2]=['np-0','np-1','np-2'].map(i=>$(i).value),sp=[...ROWS.values()].find(r=>r.rec.type==='sharedpass');
+ if(n.length<12)return m('A frase nova tem de ter pelo menos 12 caracteres.');if(n!==n2)return m('As duas frases novas não são iguais.');if(n===c)return m('A frase nova é igual à atual.');if(sp&&sp.rec.p===n)return m('Usa uma frase diferente da partilhada.');
+ m('A mudar, demora uns segundos…',1);const chk=ROWS.get(await fixedId('check|'+ME)),a=await makeKey(c,privSalt());
+ if(!chk||!await opens([chk],a))return m('A frase atual não está certa.');
+ try{await flush();if(OUT.length)throw OFF;await reload();
+  const k=await makeKey(n,privSalt()),mine=[...ROWS.values()].filter(r=>!r.shared),rows=await Promise.all(mine.map(async r=>({id:r.id,owner:r.owner,shared:false,blob:await seal(r.id,false,r.rec,k)})));
+  await send({rows,dels:[],ins:false},60000);const kept=await keysLoad();KEYS={priv:k,shared:KEYS.shared};rows.forEach(x=>{ROWS.get(x.id).blob=x.blob});if(kept)await keysSave().catch(()=>{});cacheRows();close();toast('Frase privada mudada',3000)}
+ catch(e){if(e===RELOCK){close();return relock()}m(isOff(e)?'Precisas de internet para mudar a frase. Nada foi mudado neste telemóvel.':nice(e))}}
 let gbusy=false;
 document.addEventListener('submit',async e=>{e.preventDefault();if(gbusy)return;gbusy=true;const b=e.target.querySelector('.save');b.disabled=true;
  try{if(e.target.id==='f-login'){gmsg('A entrar…',1);const{error}=await sb.auth.signInWithPassword({email:$('g-em').value.trim().toLowerCase(),password:$('g-pw').value});
    if(error)gmsg(error.code==='invalid_credentials'||/invalid login/i.test(error.message)?'Email ou palavra-passe errados.':nice(error));else await afterLogin()}
-  else if(e.target.id==='f-unlock')await doUnlock()}
+  else if(e.target.id==='f-unlock')await doUnlock();else if(e.target.id==='f-pass'){busy=true;try{await changePass()}finally{busy=false}}}
  catch(x){console.error(x);gmsg(nice(x))}finally{gbusy=false;b.disabled=false}});
-document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')resync()});
-window.addEventListener('online',resync);
+document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync()});
+window.addEventListener('online',()=>sync());window.addEventListener('offline',()=>{st.off=true;if(KEYS)refresh()});
 function boot(){if(!window.supabase||!window.crypto||!crypto.subtle){gate('<p class="gmsg neg">A NOZ não conseguiu abrir. Abre-a pelo endereço https:// no Chrome e recarrega.</p>');return}
  sb=supabase.createClient(SB_URL,SB_KEY,{auth:{persistSession:true,autoRefreshToken:true,detectSessionInUrl:false}});
- sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&KEYS)setTimeout(()=>{keysForget();wipe();gLogin('A tua sessão terminou. Entra outra vez.')},0)});
- afterLogin().catch(e=>gRetry(nice(e)))}
+ sb.auth.onAuthStateChange(ev=>{if(ev==='SIGNED_OUT'&&KEYS)setTimeout(kicked,0);if(ev==='TOKEN_REFRESHED'&&KEYS&&st.off)setTimeout(sync,0)});
+ if('serviceWorker'in navigator)navigator.serviceWorker.register('sw.js').catch(()=>{});
+ openStart().catch(e=>{console.error(e);gRetry(nice(e))})}
 
 /* ---------- screens ---------- */
-let st={q:'',wp:null,ty:'all',df:'',du:'',rp:0,hm:TODAY.slice(0,7),hb:ls.get('hb'),lastAcct:ls.get('last'),gr:6,gc:null,gs:null,cs:1,af:'all',cf:[],cfs:[],fo:0,pc:{},cal:{m:TODAY.slice(0,7),d:TODAY},sm:'eq',pv:'',inc:{a:1,b:1},tab:'home',space:'me',kind:'exp',cat:'food',shared:0,amt:'',acct:'',paid:'a'};
+let st={tm:TODAY.slice(0,7),off:false,q:'',wp:null,ty:'all',df:'',du:'',rp:0,hm:TODAY.slice(0,7),hb:ls.get('hb'),lastAcct:ls.get('last'),gr:6,gc:null,gs:null,cs:1,af:'all',cf:[],cfs:[],fo:0,pc:{},cal:{m:TODAY.slice(0,7),d:TODAY},sm:'eq',pv:'',inc:{a:1,b:1},tab:'home',space:'me',kind:'exp',cat:'food',shared:0,amt:'',acct:'',paid:'a'};
 const NF={minimumFractionDigits:2,maximumFractionDigits:2,useGrouping:'always'},NB='\u00a0';
 const eur=c=>(Math.abs(c)/100).toLocaleString('pt-PT',NF)+NB+'€';
 const inp=c=>(c/100).toFixed(2).replace('.',',');
@@ -186,7 +268,7 @@ const cap=x=>x.charAt(0).toUpperCase()+x.slice(1);
 const sum=a=>a.reduce((x,y)=>x+y,0);
 const eurS=c=>(c<0?'−':'')+eur(c);
 const bal=id=>{const ac=ACC.find(a=>a.id===id);if(!ac)return 0;let v=ac.open;
- T.forEach(t=>{if(t.kind==='pay'){if(t.acct===id)v+=t.to==='a'?t.amt:-t.amt;return}if(t.kind==='tr'){if(t.from===id)v-=t.amt;if(t.to===id)v+=t.amt}if(t.acct===id)v+=t.kind==='inc'?t.amt:-t.amt;if(t.shared&&t.kind==='exp'&&t.fund[t.paid]===id)v-=t.amt});return v};
+ T.forEach(t=>{if(t.d>TODAY)return;if(t.kind==='pay'){if(t.acct===id)v+=t.to==='a'?t.amt:-t.amt;return}if(t.kind==='tr'){if(t.from===id)v-=t.amt;if(t.to===id)v+=t.amt}if(t.acct===id)v+=t.kind==='inc'?t.amt:-t.amt;if(t.shared&&t.kind==='exp'&&t.fund[t.paid]===id)v-=t.amt});return v};
 // what a person's space "sees": their direct items + their share of shared items
 function items(u){const out=[];T.forEach(t=>{
  if(t.kind==='pay'){out.push({...t,my:t.amt,tag:1})}
@@ -196,23 +278,23 @@ function items(u){const out=[];T.forEach(t=>{
 function view(sp){ // returns list for a space; partner space hides private items
  if(sp==='together')return T.filter(t=>t.shared||t.kind==='pay').map(t=>({...t,my:t.amt}));
  const u=sp==='me'?'a':'b';let l=items(u);if(sp==='partner')l=l.filter(t=>t.tag);return l}
-const month=l=>l.filter(t=>t.d.startsWith(st.hm));
+const month=l=>l.filter(t=>t.d.startsWith(st.hm)&&t.d<=TODAY);
 const mName=()=>cap(new Date(st.hm+'-01T12:00').toLocaleDateString('pt-PT',{month:'long',year:'numeric'}));
 const monthNav=()=>`<div class="hrow"><button class="filt" data-hm="-1" aria-label="Mês anterior">‹</button><b class="num" style="font-size:20px">${mName()}</b><button class="filt" data-hm="1" aria-label="Mês seguinte">›</button></div>`;
 const due=()=>R.filter(r=>addM(r.last,1)<=TODAY.slice(0,7));
-const spentIn=(id,m)=>sum(T.filter(t=>t.kind==='exp'&&t.d.startsWith(m)).map(t=>t.shared?['a','b'].reduce((x,u)=>x+(t.fund[u]===id?t.split[u]:0),0):t.acct===id?t.amt:0));
+const spentIn=(id,m)=>sum(T.filter(t=>t.kind==='exp'&&t.d<=TODAY&&t.d.startsWith(m)).map(t=>t.shared?['a','b'].reduce((x,u)=>x+(t.fund[u]===id?t.split[u]:0),0):t.acct===id?t.amt:0));
 function prog(a){if(!a||!a.gt||a.gt==='none'||!a.ga)return null;
  if(a.gt==='goal'){const b=Math.max(bal(a.id),0);return{pct:Math.min(b/a.ga,1),l:'Objetivo de poupança',t:eur(b)+' de '+eur(a.ga),s:b>=a.ga?'Objetivo atingido':'Faltam '+eur(a.ga-b),c:'var(--brand)'}}
  const v=spentIn(a.id,TODAY.slice(0,7)),o=v>a.ga;return{pct:Math.min(v/a.ga,1),l:'Orçamento deste mês',t:eur(v)+' de '+eur(a.ga),s:o?eur(v-a.ga)+' acima do orçamento':'Restam '+eur(a.ga-v),c:o?'#D4574B':'var(--brand)'}}
 const progBar=a=>{const p=prog(a);return p?`<div class="prog"><div class="ph"><span>${p.l}</span><span>${p.t}</span></div><div class="pt"><i style="width:${p.pct*100}%;background:${p.c}"></i></div><div class="sm mute">${p.s}</div></div>`:''};
-const net=()=>{let n=0;T.filter(t=>t.shared&&t.kind==='exp').forEach(t=>{n+=(t.paid==='a'?t.amt:0)-t.split.a});T.filter(t=>t.kind==='pay').forEach(t=>{n+=t.from==='a'?t.amt:-t.amt});return n};
+const net=()=>{let n=0;const T1=T.filter(t=>t.d<=TODAY);T1.filter(t=>t.shared&&t.kind==='exp').forEach(t=>{n+=(t.paid==='a'?t.amt:0)-t.split.a});T1.filter(t=>t.kind==='pay').forEach(t=>{n+=t.from==='a'?t.amt:-t.amt});return n};
 const fmtD=d=>{const x=new Date(d+'T12:00');return x.toLocaleDateString('pt-PT',{month:'long',day:'numeric'})};
 
 function switcher(){const o=[['me',U.a,'one'],['partner',U.b,'two'],['together','Juntos','']];
  return `<div class="sw" role="tablist">${o.map(([k,n,c])=>`<button class="${st.space===k?'on':''}" data-sp="${k}"><span class="dots ${c}"><i></i><i></i></span>${n}</button>`).join('')}</div>`}
 function lockNote(){return st.space==='partner'?`<div class="lock">🔒 <span class="sm">Aqui só vês a parte de ${U.b} nas despesas partilhadas. As contas privadas continuam privadas.</span></div>`:''}
 
-function chartCard(sp){const cc=st.gc,gs=st.gs,sub=cc?kids(cc):[],ex=view(sp).filter(t=>t.kind==='exp');
+function chartCard(sp){const cc=st.gc,gs=st.gs,sub=cc?kids(cc):[],ex=view(sp).filter(t=>t.kind==='exp'&&t.d<=TODAY);
  const by={};ex.filter(t=>(!cc||topOf(t.cat)===cc)&&(!gs||t.cat===gs)).forEach(t=>{const k=t.d.slice(0,7);by[k]=(by[k]||0)+t.my});
  const cur=TODAY.slice(0,7);let [y,m]=cur.split('-').map(Number),ms=[];for(let i=0;i<st.gr;i++){ms.unshift(y+'-'+String(m).padStart(2,'0'));m--;if(m<1){m=12;y--}}const vals=ms.map(k=>by[k]||0),mx=Math.max(...vals,1),mag=10**Math.floor(Math.log10(mx)),top=[1,1.5,2,3,4,5,6,8,10].find(f=>f*mag>=mx)*mag;
  const W=340,H=190,L=52,Rt=8,T=14,B=26,pw=W-L-Rt,ph=H-T-B,sl=pw/ms.length,bw=Math.min(40,sl*.6),color=cc?col(gs||cc):'var(--brand)';
@@ -239,9 +321,10 @@ function home(){const sp=st.space,l=month(view(sp));
   extra=`<div class="card owed"><div><div class="sm" style="opacity:.7">${n===0?'Contas certas':(n>0?U.b+' deve a '+U.a:U.a+' deve a '+U.b)}</div><div class="num">${eur(n)}</div></div><button id="settle">${n?'Acertar contas':'Enviar dinheiro'}</button></div>`}
  if(BAD)extra+=`<p class="sm neg" style="margin:0 0 10px">Não foi possível desbloquear ${BAD} registos com as tuas frases.</p>`;
  if(sp==='me'&&!ACC.length)extra+='<button class="addacc" data-addacc="1" style="margin:0 0 4px">+ Adicionar a primeira conta</button>';
+ const tl=sp==='me'&&ACC.length?toLink().length:0;
  if(due().length)extra+=`<button class="addacc" data-more="Recurring" style="margin:0 0 4px">${due().length===1?'1 movimento fixo':due().length+' movimentos fixos'} por confirmar ›</button>`;
  const ac=ACC.filter(a=>sp==='me'?a.o==='a':0);
- return `${switcher()}${lockNote()}<div class="hero"><div class="lbl">${lbl}</div><div class="num${head<0?' neg':''}">${eurS(head)}</div>${sp==='me'?progBar(ACC.find(a=>a.id===st.hb)):''}</div>
+ return `${switcher()}${lockNote()}<div class="hero"><div class="lbl">${lbl}</div><div class="num${head<0?' neg':''}">${eurS(head)}</div>${tl?`<button data-tolink="1" class="sm" style="color:var(--brand);font-weight:600;padding:0;margin:-8px 0 12px;text-align:left">${tl===1?'Falta 1 despesa':'Faltam '+tl+' despesas'} neste saldo ›</button>`:''}${sp==='me'?progBar(ACC.find(a=>a.id===st.hb)):''}</div>
  ${dr?`<div class="sec"><button class="mute" data-dr="" style="margin-right:10px">‹ Todas</button>${CAT[dr][1]} ${CAT[dr][0]}</div>`:''}
  ${monthNav()}<div class="card donut" style="margin-bottom:12px">${chartBlock(by,dr)}</div>
  ${sp==='me'?`<div class="flow"><div><span class="mute sm">Receitas</span><b class="pos">${eur(inc)}</b></div><div><span class="mute sm">Gastos</span><b>${eur(exp)}</b></div></div>`:'<div style="height:14px"></div>'}
@@ -252,7 +335,7 @@ const nmA=id=>(ACC.find(a=>a.id===id)||{n:'Sem conta'}).n;
 const onAcc=(t,id)=>t.acct===id||(t.fund&&(t.fund.a===id||t.fund.b===id))||t.from===id||t.to===id;
 function txRow(t){const tr=t.kind==='tr'||t.kind==='pay',pay=t.kind==='pay',sign=t.kind==='inc'?'+':'−',sh=t.shared&&st.space!=='together';
  return `<button class="row" data-edtx="${t.id}" aria-label="Editar ${t.t}"><div class="ic" style="background:${tr?'var(--mute)':col(t.cat)}">${tr?'⇄':CAT[t.cat][1]}</div>
- <div class="t"><b>${t.t}${sh?'<span class="tag">partilhada</span>':''}</b><span class="sm mute">${pay?'De '+U[t.from]+' para '+U[t.to]+(t.note?', '+t.note:''):tr?'De '+nmA(t.from)+' para '+nmA(t.to):t.shared?'Pago por '+U[t.paid]+(t.paid==='a'&&!t.fund.a?', falta escolher a conta':''):nmA(t.acct)}</span></div>
+ <div class="t"><b>${t.t}${sh?'<span class="tag">partilhada</span>':''}${t.d>TODAY?'<span class="tag">agendado</span>':''}</b><span class="sm mute">${pay?'De '+U[t.from]+' para '+U[t.to]+(t.note?', '+t.note:''):tr?'De '+nmA(t.from)+' para '+nmA(t.to):t.shared?'Pago por '+U[t.paid]+(t.paid==='a'&&!t.fund.a?', falta escolher a conta':''):nmA(t.acct)}</span></div>
  <div class="amt ${t.kind==='inc'?'pos':''}">${tr?'':sign}${eur(t.my)}${sh?`<small>de ${eur(t.amt)}</small>`:''}</div></button>`}
 function txs(){st.cf=st.cf.filter(k=>CAT[k]&&!CAT[k][4]);st.cfs=st.cfs.filter(k=>CAT[k]&&st.cf.includes(topOf(k)));
  const sp=st.space,accs=sp==='me'?ACC.filter(a=>a.o==='a'):[],cf=st.cf;
@@ -263,16 +346,18 @@ function txs(){st.cf=st.cf.filter(k=>CAT[k]&&!CAT[k][4]);st.cfs=st.cfs.filter(k=
  if(st.ty!=='all')l=l.filter(t=>t.kind===st.ty);
  if(st.df)l=l.filter(t=>t.d>=st.df);if(st.du)l=l.filter(t=>t.d<=st.du);
  const qq=st.q.trim().toLowerCase();if(qq)l=l.filter(t=>t.t.toLowerCase().includes(qq)||(t.cat&&CAT[t.cat][0].toLowerCase().includes(qq))||String(t.amt/100).includes(qq.replace(',','.')));
- const on=!!(st.cf.length||st.wp||st.ty!=='all'||st.df||st.du),tsum=k=>eur(sum(l.filter(t=>t.kind===k).map(t=>t.my)));
- const totals=on||qq?`<div class="card" style="padding:12px 16px"><b>${l.length} resultado${l.length===1?'':'s'}</b><div class="sm">Gastos ${tsum('exp')}, receitas ${tsum('inc')}</div>${on?'<button data-cfx="1" class="sm" style="color:var(--brand);font-weight:600">Limpar filtros</button>':''}</div>`:'';
  if(cf.length)l=l.filter(t=>{if(!t.cat)return false;const top=topOf(t.cat),p=st.cfs.filter(x=>topOf(x)===top);return cf.includes(top)&&(!p.length||p.includes(t.cat))});
+ const every=!!(qq||st.df||st.du);if(!every)l=l.filter(t=>t.d.startsWith(st.tm));
+ const on=!!(st.cf.length||st.wp||st.ty!=='all'||st.df||st.du),tsum=k=>eur(sum(l.filter(t=>t.kind===k).map(t=>t.my)));
+ const totals=on||every?`<div class="card" style="padding:12px 16px"><b>${l.length} resultado${l.length===1?'':'s'}</b><div class="sm">Gastos ${tsum('exp')}, receitas ${tsum('inc')}</div>${on?'<button data-cfx="1" class="sm" style="color:var(--brand);font-weight:600">Limpar filtros</button>':''}</div>`:'';
  const tabs=accs.length?`<div class="atabs"><button class="chip ${st.af==='all'?'on':''}" data-af="all">Todas</button>${accs.map(a=>`<button class="chip ${st.af===a.id?'on':''}" data-af="${a.id}">${a.n}</button>`).join('')}</div>`:'';
  const ks=Object.keys(CAT).filter(k=>!CAT[k][4]);
  const panel=st.fo?`<div class="card" style="margin-bottom:12px"><div class="seg">${[['all','Tudo'],['exp','Despesas'],['inc','Receitas']].map(([k,n])=>`<button data-ty="${k}" class="${st.ty===k?'on':''}">${n}</button>`).join('')}</div><div class="f"><span>De</span><input id="df" type="date" value="${st.df}"></div><div class="f"><span>Até</span><input id="du" type="date" value="${st.du}"></div><div class="sm mute" style="margin:4px 0 8px">Quem pagou (partilhadas)</div><div class="chips">${[['','Todos'],['a',U.a],['b',U.b]].map(([k,n])=>`<button class="chip ${(st.wp||'')===k?'on':''}" data-wp="${k||'all'}">${n}</button>`).join('')}</div><div class="sm mute" style="margin-bottom:8px">Categoria</div><div class="chips" style="margin:0">${topCats(ks,cf,st.fm).map(k=>`<button class="chip ${cf.includes(k)?'on':''}" data-cf="${k}">${CAT[k][1]} ${CAT[k][0]}</button>`).join('')}<button class="chip" data-fm="1">${st.fm?'Menos':'Mais'}</button></div>${cf.filter(k=>kids(k).length).map(k=>`<div class="sm mute" style="margin:12px 0 8px">Dentro de ${CAT[k][0]}</div><div class="chips" style="margin:0"><button class="chip ${st.cfs.some(x=>topOf(x)===k)?'':'on'}" data-cfa="${k}">Todas</button>${[k,...kids(k)].map(x=>`<button class="chip ${st.cfs.includes(x)?'on':''}" data-cfs="${x}">${x===k?'Geral':CAT[x][1]+' '+CAT[x][0]}</button>`).join('')}</div>`).join('')}</div>`:'';
  const note=cf.length?`<div class="sm mute" style="margin-bottom:8px">Filtrado por ${cf.map(k=>CAT[k][0]).join(', ')} · <button data-cfx="1" style="color:var(--brand);font-weight:600">Limpar</button></div>`:'';
  const tot=accs.length?(st.af==='all'?sum(accs.map(a=>bal(a.id))):bal(st.af)):null,ab=tot===null?'':`<div class="hero" style="margin:2px 0 14px"><div class="lbl">${st.af==='all'?'Saldo total':nmA(st.af)}</div><div class="num${tot<0?' neg':''}">${eurS(tot)}</div></div>`;
+ const mx=T.reduce((m,t)=>t.d.slice(0,7)>m?t.d.slice(0,7):m,TODAY.slice(0,7)),cap1=l.length>300&&!st.mr,nav=every?'':`<div class="hrow"><button class="filt" data-tm="-1" aria-label="Mês anterior">‹</button><b class="num" style="font-size:20px">${cap(new Date(st.tm+'-01T12:00').toLocaleDateString('pt-PT',{month:'long',year:'numeric'}))}</b><button class="filt" data-tm="1" aria-label="Mês seguinte" ${st.tm>=mx?'disabled style="opacity:.3"':''}>›</button></div>${on?'':`<div class="card" style="padding:12px 16px;display:flex;justify-content:space-between"><span class="sm"><span class="mute">Gastos</span> <b>${tsum('exp')}</b></span>${sp==='me'?`<span class="sm"><span class="mute">Receitas</span> <b class="pos">${tsum('inc')}</b></span>`:''}</div>`}`,more=cap1?`<button class="addacc" data-mr="1">Mostrar todos (${l.length})</button>`:'';if(cap1)l=l.slice(0,300);
  let d='',h='';l.forEach(t=>{if(t.d!==d){d=t.d;h+=`<div class="day">${fmtD(d)}</div>`}h+=txRow(t)});
- return switcher()+lockNote()+tabs+ab+progBar(ACC.find(a=>a.id===st.af))+`<input id="q" class="srch" type="search" placeholder="Procurar título, categoria ou valor" value="${st.q.replace(/"/g,'&quot;')}" aria-label="Procurar movimentos"><div class="hrow"><h2 style="font-size:24px">Movimentos</h2><button class="filt ${cf.length?'on':''}" data-filt="1" aria-label="Filtrar" aria-expanded="${!!st.fo}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>${on?'<i></i>':''}</button></div>${panel}${totals}`+(h||`<p class="mute" style="margin-top:12px">${on||qq||st.af!=='all'?'Nada encontrado.':'Ainda não há nada. Toca em + para adicionar o primeiro movimento.'}</p>`)}
+ return switcher()+lockNote()+tabs+ab+progBar(ACC.find(a=>a.id===st.af))+`<input id="q" class="srch" type="search" placeholder="Procurar título, categoria ou valor" value="${st.q.replace(/"/g,'&quot;')}" aria-label="Procurar movimentos"><div class="hrow"><h2 style="font-size:24px">Movimentos</h2><button class="filt ${cf.length?'on':''}" data-filt="1" aria-label="Filtrar" aria-expanded="${!!st.fo}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>${on?'<i></i>':''}</button></div>${panel}${nav}${totals}`+(h?h+more:"")+(h?'':`<p class="mute" style="margin-top:12px">${on||every||st.af!=='all'?'Nada encontrado.':T.length?'Nada neste mês.':'Ainda não há nada. Toca em + para adicionar o primeiro movimento.'}</p>`)}
 const REP={none:'Não se repete',daily:'Todos os dias',weekly:'Todas as semanas',monthly:'Todos os meses',yearly:'Todos os anos'};
 const occ=(e,d)=>{if(e.d===d)return true;const r=e.rep||'none';if(r==='none'||d<e.d||(e.until&&d>e.until))return false;const n=Math.round((Date.parse(d)-Date.parse(e.d))/864e5);
  return r==='daily'||(r==='weekly'&&n%7===0)||(r==='monthly'&&d.slice(8)===e.d.slice(8))||(r==='yearly'&&d.slice(5)===e.d.slice(5))};
@@ -295,6 +380,9 @@ function evSheet(){const e=st.ev,q=x=>(x||'').replace(/"/g,'&quot;'),rp=e.rep!==
  <button class="save" id="evsave">${e.id?'Guardar alterações':'Guardar evento'}</button>${e.id?`<button class="del" data-evdel="${e.id}">${rp?'Apagar todas as repetições':'Apagar evento'}</button>`:''}`}
 function readEv(){const e=st.ev;e.t=$('evt').value;e.d=$('evd').value||e.d;e.time=$('evh').value;e.end=$('evk').value;e.note=$('evn').value;e.rep=$('evr').value;e.until=$('evu')?$('evu').value:e.until}
 function dots(d){const ev=evFor(d),tg=st.space==='together',c=new Set(ev.map(e=>e.who==='ab'?'var(--brand)':tg?'#D4574B':`var(--${e.who})`));return[...c].map(x=>`<i style="background:${x}"></i>`).join('')}
+function nextEv(skip){const out=[];for(let i=0;i<=90&&out.length<5;i++){const x=new Date(TODAY+'T12:00');x.setDate(x.getDate()+i);const d=x.getFullYear()+'-'+pad(x.getMonth()+1)+'-'+pad(x.getDate());if(d===skip)continue;
+  evFor(d).forEach(e=>{if(out.length<5)out.push(`<div class="day" style="margin:12px 0 0">${i===0?'Hoje':i===1?'Amanhã':cap(x.toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'}))}</div>${evRow(e)}`)})}
+ return out.length?`<div class="sec">Próximos eventos</div>${out.join('')}`:''}
 function calMove(n){const[y,m]=st.cal.m.split('-').map(Number),x=new Date(y,m-1+n,1),k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0');
 st.cal.m=k;st.cal.d=k===TODAY.slice(0,7)?TODAY:k+'-01';render()}
 function cal(){const M=st.cal.m,[y,m]=M.split('-').map(Number),first=(new Date(y,m-1,1).getDay()+6)%7,n=new Date(y,m,0).getDate(),sp=st.space,sd=st.cal.d,
@@ -305,7 +393,7 @@ function cal(){const M=st.cal.m,[y,m]=M.split('-').map(Number),first=(new Date(y
  return switcher()+`<div class="hrow"><button class="filt" data-cm="-1" aria-label="Mês anterior">‹</button><b class="num" style="font-size:20px">${title}</b><button class="filt" data-cm="1" aria-label="Mês seguinte">›</button></div>
  <div class="card" style="padding:10px"><div class="cal">${g}</div></div>
  ${st.space==='together'?`<div class="sm mute" style="display:flex;gap:14px;margin:8px 2px 0"><span><i style="font-style:normal;color:var(--brand)">●</i> Os dois</span><span><i style="font-style:normal;color:#D4574B">●</i> Só de uma pessoa</span></div>`:''}<div class="hrow" style="margin-top:16px"><b class="num" style="font-size:18px">${cap(new Date(sd+'T12:00').toLocaleDateString('pt-PT',{weekday:'long',month:'long',day:'numeric'}))}</b><button class="chip" data-addev="1" style="font-weight:600;color:var(--brand);border-color:var(--brand)">+ Evento</button></div>
- ${rows||'<p class="mute">Nada marcado para este dia.</p>'}`}
+ ${rows||'<p class="mute">Nada marcado para este dia.</p>'}${nextEv(sd)}`}
 const logo=(s,r)=>`<svg class="logo" width="${s}" height="${s}" viewBox="0 0 64 64" role="img" aria-label="NOZ"><rect width="64" height="64" rx="${r}" fill="#2F4BE8"/><g fill="#fff" font-family="'Bricolage Grotesque',Figtree,sans-serif" font-weight="700" font-size="20" text-anchor="middle"><text x="16" y="39">N</text><text x="32" y="39">O</text><text transform="translate(48 0) scale(-1 1)" y="39">S</text></g></svg>`;
 const PCOLS=['#3347E0','#E8873A','#2E9E78','#C250A5','#D4574B','#D9A62E','#2E9BC9','#8A5CD6'];
 function setCol(k,c){act(async()=>{await savePeople({[k]:{c}});render();openSettings()})}
@@ -320,11 +408,34 @@ function accounts(){const sp=st.space;
  return switcher()+`<div class="hrow"><h2 style="font-size:24px">Contas</h2><button class="mute" data-tab="more">‹ Mais</button></div><div class="card">${l.length?'':'<p class="mute">Ainda não há contas. Adiciona o banco, dinheiro ou poupanças para veres o teu saldo.</p>'}${l.map(a=>`<button class="acc" style="width:100%;text-align:left" data-edit="${a.id}" aria-label="Editar ${a.n}"><div><b>${a.n}</b><div class="sm mute">${a.ty?(TYN[a.ty]||a.ty)+', ':''}privada</div></div><div class="num${bal(a.id)<0?' neg':''}" style="font-size:20px;font-weight:700">${eurS(bal(a.id))}</div></button>${progBar(a)}`).join('')}</div>
  <div style="display:flex;gap:10px"><button class="addacc" data-addacc="1">+ Adicionar conta</button>${sp==='me'?'<button class="addacc" data-tr="1">Transferir</button>':''}</div>`}
 
-function openRec(){const m=TODAY.slice(0,7);$('sheet').innerHTML=`<h2 style="font-size:22px">Movimentos fixos</h2><p class="sm mute" style="margin:4px 0 12px">Vê se o valor está certo e confirma. Nada é adicionado sem confirmares.</p>${R.map(r=>`<div class="card" style="margin-bottom:10px"><b>${CAT[r.cat]?CAT[r.cat][1]:''} ${r.t}</b><div class="sm mute">Todos os meses, dia ${+r.day}${r.shared?', pago por '+U[r.paid]:''}</div>${addM(r.last,1)<=m?`<div class="f"><span>Valor (€)</span><span><input id="ra${r.id}" inputmode="decimal" value="${inp(r.amt)}"></span></div><button class="save" style="position:static" data-rok="${r.id}" data-rm="${addM(r.last,1)}">Confirmar ${new Date(addM(r.last,1)+'-01T12:00').toLocaleDateString('pt-PT',{month:'long'})}</button>`:'<div class="sm pos">Em dia</div>'}<button class="del" data-rstop="${r.id}">Deixar de repetir</button></div>`).join('')||'<p class="mute">Ainda nada se repete. Ativa “Repete todos os meses” ao adicionar um movimento.</p>'}`;showSheet()}
+function linkSheet(){const l=toLink().sort((a,b)=>b.d.localeCompare(a.d)),opt=ACC.map(a=>`<option value="${a.id}">${a.n}</option>`).join(''),def=ACC.some(a=>a.id===st.lastAcct)?st.lastAcct:ACC[0]&&ACC[0].id;
+ if(!l.length){close();render();return}
+ $('sheet').innerHTML=`<h2 style="font-size:22px">De que conta saiu?</h2><p class="sm mute" style="margin:2px 0 12px">Estas despesas partilhadas foram pagas por ti. Escolhe a conta para o teu saldo ficar certo. Só tu vês esta escolha.</p>
+ ${l.length>1?`<div class="card" style="margin-bottom:12px"><div class="f" style="border:0;padding:0"><span>Ligar as ${l.length} a</span><select id="lk-all">${opt.replace(`value="${def}"`,`value="${def}" selected`)}</select></div><button class="save" style="position:static" id="lk-go">Ligar todas</button></div>`:''}
+ ${l.slice(0,50).map(t=>`<div class="f"><span style="min-width:0"><b>${t.t}</b><span class="sm mute" style="display:block">${fmtD(t.d)}, ${eur(t.amt)}</span></span><select data-lk="${t.id}" aria-label="Conta de ${t.t}"><option value="">Escolher</option>${opt}<option value="none">Não contar</option></select></div>`).join('')}`;showSheet()}
+async function linkMany(ids,acct){await commit(await Promise.all(ids.map(async tx=>({id:await linkId(tx),shared:false,rec:{type:'link',tx,acct}}))));if(acct!=='none'){st.lastAcct=acct;ls.set('last',acct)}render();linkSheet();toast(acct==='none'?'Não conta para o saldo':'Conta ligada')}
+function recSheet(id){const x=R.find(r=>r.id===id);if(!x)return;st.re=x.id;const o=(l,v)=>l.map(([k,n])=>`<option value="${k}" ${k===v?'selected':''}>${n}</option>`).join('');
+ $('sheet').innerHTML=`<h2 style="font-size:22px;margin-bottom:10px">Editar movimento fixo</h2>
+ <div class="big"><input id="rx-a" inputmode="decimal" value="${inp(x.amt)}" aria-label="Valor"><span>€</span></div>
+ <div class="f"><span>Descrição</span><input id="rx-t" maxlength="40" value="${x.t}"></div>
+ <div class="f"><span>Dia do mês</span><input id="rx-d" inputmode="numeric" maxlength="2" value="${+x.day}"></div>
+ <div class="f"><span>Categoria</span><select id="rx-c">${o(Object.keys(CAT).filter(k=>CAT[k][3]===x.kind).map(k=>[k,(CAT[k][4]?CAT[CAT[k][4]][0]+' › ':'')+CAT[k][0]]),x.cat)}</select></div>
+ ${x.shared?`<div class="f"><span>Quem paga</span><select id="rx-p">${o([['a',U.a],['b',U.b]],x.paid)}</select></div><div class="f"><span>A tua parte (%)</span><input id="rx-r" inputmode="decimal" value="${String(Math.round(x.r*10000)/100).replace('.',',')}"></div>`:''}
+ <div class="f"><span>A minha conta</span><select id="rx-k"><option value="">${x.shared?'Por escolher':'Sem conta'}</option>${o(ACC.map(a=>[a.id,a.n]),x.acct)}</select></div>
+ <div class="sm mute" style="margin-top:8px">Muda os próximos meses. Os movimentos já confirmados ficam como estão.</div>
+ <button class="save" id="rx-s">Guardar alterações</button>`;showSheet()}
+function saveRec(){const x=R.find(r=>r.id===st.re),A=cents($('rx-a').value),d=+$('rx-d').value,t=$('rx-t').value.trim();if(!x)return;
+ if(!A){toast('Escreve um valor, por exemplo 12,50');return}if(!Number.isInteger(d)||d<1||d>31){toast('O dia tem de ser entre 1 e 31');return}
+ const n={...x,t:t||x.t,day:pad(d),cat:$('rx-c').value,acct:$('rx-k').value};
+ if(x.shared){const v=$('rx-r').value.trim().replace(',','.'),p=+v;if(!v||!(p>=0&&p<=100)){toast('A tua parte tem de ser entre 0 e 100');return}n.paid=$('rx-p').value;if(Math.abs(p/100-x.r)>=.00005)n.r=p/100}
+ act(async()=>{const l=x.shared?await linkOps(x.id,n.acct):{ups:[],dels:[]};await commit([recRec(n,x.last,A),...l.ups],l.dels);render();openRec();toast('Alterações guardadas')})}
+function openRec(){const m=TODAY.slice(0,7);$('sheet').innerHTML=`<h2 style="font-size:22px">Movimentos fixos</h2><p class="sm mute" style="margin:4px 0 12px">Vê se o valor está certo e confirma. Nada é adicionado sem confirmares.</p>${R.map(r=>`<div class="card" style="margin-bottom:10px"><b>${CAT[r.cat]?CAT[r.cat][1]:''} ${r.t}</b><div class="sm mute">Todos os meses, dia ${+r.day}${r.shared?', pago por '+U[r.paid]:''}</div>${addM(r.last,1)<=m?`<div class="f"><span>Valor (€)</span><span><input id="ra${r.id}" inputmode="decimal" value="${inp(r.amt)}"></span></div><button class="save" style="position:static" data-rok="${r.id}" data-rm="${addM(r.last,1)}">Confirmar ${new Date(addM(r.last,1)+'-01T12:00').toLocaleDateString('pt-PT',{month:'long'})}</button>`:'<div class="sm pos">Em dia</div>'}<div style="display:flex;gap:10px"><button class="del" style="color:var(--ink)" data-redit="${r.id}">Editar</button><button class="del" data-rstop="${r.id}">Deixar de repetir</button></div></div>`).join('')||'<p class="mute">Ainda nada se repete. Ativa “Repete todos os meses” ao adicionar um movimento.</p>'}`;showSheet()}
 function more(){const r=[['Accounts','Contas','Saldos e transferências'],['Settle up','Acertar contas','Registar um pagamento entre os dois'],['Recurring','Movimentos fixos','Renda, subscrições e contas'],['Categories','Categorias','Partilhadas pelos dois'],['Export to Excel','Exportar para Excel','Descarregar tudo numa folha de cálculo'],['Settings','Definições','Nomes, cores, bloquear e terminar sessão']];
  return `<h2 style="font-size:24px;margin-bottom:8px">Mais</h2><div class="card">${r.map(x=>`<button class="acc" style="width:100%;text-align:left" data-more="${x[0]}"><span><b>${x[1]}</b><div class="sm mute">${x[2]}</div></span><span class="mute">›</span></button>`).join('')}</div>`}
 
-function render(){const v={home,txs,cal,accounts,more}[st.tab]();$('main').innerHTML='<div class="brand top0"><b>NOZ</b></div>'+v;$('fab').setAttribute('aria-label',st.tab==='cal'?'Adicionar evento':'Adicionar movimento');
+function statusLine(){const w=waiting().length,x=OUT.length-w;return(x?`<button class="stat neg" data-outbox="1">${x===1?'1 alteração foi recusada':x+' alterações foram recusadas'} pelo servidor ›</button>`:'')+(w?`<div class="stat">${st.off?'Sem internet. ':''}${w===1?'1 alteração por enviar':w+' alterações por enviar'}</div>`:st.off?'<div class="stat">Sem internet. A mostrar os últimos dados.</div>':'')}
+function outSheet(){const l=OUT.filter(o=>o.err);$('sheet').innerHTML=`<h2 style="font-size:22px">Alterações recusadas</h2><p class="sm mute" style="margin:2px 0 12px">Estão guardadas só neste telemóvel.</p>${l.map(o=>`<div class="card sm" style="margin-bottom:8px">${clean(o.err)}</div>`).join('')}<button class="save" id="ox-try">Tentar outra vez</button><button class="del" id="ox-drop">Descartar</button>`;showSheet()}
+function render(){const v={home,txs,cal,accounts,more}[st.tab]();$('main').innerHTML='<div class="brand top0"><b>NOZ</b></div>'+statusLine()+v;$('fab').setAttribute('aria-label',st.tab==='cal'?'Adicionar evento':'Adicionar movimento');
  const n=[['home','Início','◔'],['txs','Movimentos','≡'],['sp',''],['cal','Calendário','▦'],['more','Mais','⋯']];
  $('nav').innerHTML=n.map(([k,l,i])=>k==='sp'?'<span class="sp"></span>':`<button class="${st.tab===k||(k==='more'&&st.tab==='accounts')?'on':''}" data-tab="${k}"><span style="font-size:18px">${i}</span>${l}</button>`).join('')}
 
@@ -391,6 +502,7 @@ function openSettings(){$('sheet').innerHTML=`<h2 style="font-size:22px;margin-b
  <div class="acc"><b>Moeda</b><span class="mute">Euro (€)</span></div></div>
  <p class="sm mute" style="margin-top:12px">O ficheiro inclui as tuas contas e tudo o que é partilhado, nunca as contas privadas de ${U.b}. O Excel não está encriptado, por isso guarda-o num sítio seguro.</p>
  <div class="card" style="margin-top:12px" id="sp-box"><b>Frase partilhada</b><div class="sm mute" id="sp-t">É precisa para configurar outro telemóvel ou um novo utilizador.</div><button class="chip" id="s-sp" style="margin-top:10px">Mostrar</button></div>
+ <div class="card" style="margin-top:12px"><b>Frase privada</b><div class="sm mute">Protege as tuas contas e abre a NOZ.</div><button class="chip" id="s-np" style="margin-top:10px">Mudar frase</button></div>
  <button class="addacc" id="s-lock">Bloquear a NOZ</button><button class="del" id="s-out">Terminar sessão</button>`;showSheet()}
 const loadXlsx=()=>window.XLSX?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='vendor/xlsx-0.18.5.js';s.onload=ok;s.onerror=()=>{s.remove();no()};document.head.appendChild(s)});
 async function exportXlsx(){
@@ -406,12 +518,12 @@ async function exportXlsx(){
   else{const o='a';tx.push([t.d,ty,t.t,cn(t.cat),sn(t.cat),nm(t.acct),'Pessoal','',g*e(t.amt),o==='a'?g*e(t.amt):'',''])}});
  const ac=[['Conta','Tipo','Visibilidade','Saldo inicial (€)','Saldo atual (€)']];
  ACC.filter(a=>a.o!=='b').forEach(a=>ac.push([a.n,TYN[a.ty]||'','Privada',e(a.open),e(bal(a.id))]));
- const mo={};const add=(sp,t,v)=>{if(t.kind!=='exp')return;const k=t.d.slice(0,7)+'|'+sp+'|'+t.cat;mo[k]=(mo[k]||0)+v};
+ const mo={};const add=(sp,t,v)=>{if(t.kind!=='exp'||t.d>TODAY)return;const k=t.d.slice(0,7)+'|'+sp+'|'+t.cat;mo[k]=(mo[k]||0)+v};
  view('me').forEach(t=>add('Meu',t,t.my));view('together').forEach(t=>add('Partilhado',t,t.my));
  const ms=[['Mês','Espaço','Categoria','Subcategoria','Gasto (€)']];
  Object.keys(mo).sort().forEach(k=>{const[m,sp,c]=k.split('|');ms.push([m,sp,cn(c),sn(c),e(mo[k])])});
- const sh=T.filter(t=>t.shared&&t.kind==='exp'),pa=sum(sh.filter(t=>t.paid==='a').map(t=>t.amt)),pb=sum(sh.filter(t=>t.paid==='b').map(t=>t.amt)),n=net();
- const ow=[['Descrição','Valor (€)'],['Despesas partilhadas pagas por '+U.a,e(pa)],['Despesas partilhadas pagas por '+U.b,e(pb)],['Parte de '+U.a+' nas despesas partilhadas',e(sum(sh.map(t=>t.split.a)))],['Parte de '+U.b+' nas despesas partilhadas',e(sum(sh.map(t=>t.split.b)))],['Pagamentos entre os dois',e(sum(T.filter(t=>t.kind==='pay').map(t=>t.amt)))],[n===0?'Contas certas':(n>0?U.b+' deve a '+U.a:U.a+' deve a '+U.b),e(Math.abs(n))]];
+ const sh=T.filter(t=>t.shared&&t.kind==='exp'&&t.d<=TODAY),pa=sum(sh.filter(t=>t.paid==='a').map(t=>t.amt)),pb=sum(sh.filter(t=>t.paid==='b').map(t=>t.amt)),n=net();
+ const ow=[['Descrição','Valor (€)'],['Despesas partilhadas pagas por '+U.a,e(pa)],['Despesas partilhadas pagas por '+U.b,e(pb)],['Parte de '+U.a+' nas despesas partilhadas',e(sum(sh.map(t=>t.split.a)))],['Parte de '+U.b+' nas despesas partilhadas',e(sum(sh.map(t=>t.split.b)))],['Pagamentos entre os dois',e(sum(T.filter(t=>t.kind==='pay'&&t.d<=TODAY).map(t=>t.amt)))],[n===0?'Contas certas':(n>0?U.b+' deve a '+U.a:U.a+' deve a '+U.b),e(Math.abs(n))]];
  const ca=[['Categoria','Dentro de','Tipo']];
  Object.keys(CAT).forEach(k=>ca.push([CAT[k][0],CAT[k][4]?CAT[CAT[k][4]][0]:'',CAT[k][3]==='inc'?'Receita':'Despesa']));
  const wb=XLSX.utils.book_new();
@@ -468,7 +580,7 @@ function splitInput(el){st.amt=$('amt').value;const A=cents(st.amt),n=parseFloat
  if(o)o.value=(el.id==='sa'?(st.sm==='pct'?r(100-n):inp(s.b)):st.pv).replace('.',',');
  const ea=$('sva'),eb=$('svb');if(ea)ea.textContent=eur(s.a);if(eb)eb.textContent=eur(s.b)}
 function openCats(k){k=k||'exp';st.ck=k;const ks=[];Object.keys(CAT).filter(x=>CAT[x][3]===k&&!CAT[x][4]).forEach(x=>{ks.push(x);kids(x).forEach(y=>ks.push(y))});
- $('sheet').innerHTML=`<div class="grab"></div><h2 style="font-size:22px">Categorias</h2><p class="sm mute" style="margin:2px 0 12px">Partilhadas pelos dois. As alterações aparecem nos dois telemóveis.</p>
+ $('sheet').innerHTML=`<div class="grab"></div><h2 style="font-size:22px" id="cat-list">Categorias</h2><p class="sm mute" style="margin:2px 0 12px">Partilhadas pelos dois. As alterações aparecem nos dois telemóveis.</p>
  <div class="seg"><button data-ck="exp" class="${k==='exp'?'on':''}">Despesas</button><button data-ck="inc" class="${k==='inc'?'on':''}">Receitas</button></div>
  ${ks.map(x=>`<button class="acc" style="width:100%;text-align:left;${CAT[x][4]?'padding-left:30px':''}" data-ec="${x}"><span style="display:flex;align-items:center;gap:12px"><span class="ic" style="background:${col(x)}">${CAT[x][1]}</span><b>${CAT[x][0]}</b></span><span class="mute">›</span></button>`).join('')}
  <button class="addacc" data-nc="1">+ Nova categoria</button>`;showSheet()}
@@ -484,7 +596,8 @@ function catEd(){const e=st.ce;
  ${e.key&&!PROT.includes(e.key)?`<button class="del" id="cdel">Apagar categoria</button>`:''}`;showSheet()}
 function open(){if(st.tab==='cal'){addEv();return}st.editId=null;st.title='';st.date=st.tab==='cal'?st.cal.d:TODAY;st.kind='exp';st.shared=st.space==='together'?1:0;st.mc=0;st.acct=ACC.some(a=>a.id===st.lastAcct)?st.lastAcct:ACC.length?ACC[0].id:'';st.paid='a';st.sm='eq';st.pv='';st.inc={a:1,b:1};st.rp=0;$('sheet').innerHTML='';sheet();$('sheet').classList.add('on');$('scrim').classList.add('on');setTimeout(()=>{const i=$('amt');i&&i.focus()},260)}
 function close(){$('sheet').classList.remove('on');$('scrim').classList.remove('on')}
-let toastT;function toast(m,ms){const t=$('toast');t.textContent=m;t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(()=>t.classList.remove('on'),ms||1800)}
+let toastT,toastFn=null;function toastOff(){$('toast').classList.remove('on','tap');toastFn=null}
+function toast(m,ms,undo){const t=$('toast');t.textContent=m;toastFn=undo||null;if(undo){const b=document.createElement('button');b.id='undo';b.textContent='Anular';t.appendChild(b)}t.classList.toggle('tap',!!undo);t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(toastOff,ms||1800)}
 
 const txRec=o=>({type:'tx',by:ME,...o});
 function recRec(r,last,amt){const o={type:'rec',by:ME,t:r.t,cat:r.cat,kind:r.kind,amt,day:r.day,last,r:r.r};if(r.shared)o.paid=r.paid;else o.acct=r.acct||'';return{id:r.id,shared:!!r.shared,rec:o}}
@@ -505,9 +618,22 @@ function saveTx(){const A=cents($('amt').value);if(!A){toast('Escreve um valor, 
   await commit(ups,dels);if(!old&&acct){st.lastAcct=acct;ls.set('last',acct)}
   st.editId=null;st.amt='';st.sm='eq';st.pv='';st.inc={a:1,b:1};close();render();toast(old?'Alterações guardadas':'Guardado')})}
 document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)return;
- if(b.id==='g-retry'){afterLogin();return}if(b.id==='g-out'||b.id==='s-out'){signOut();return}if(b.id==='s-lock'){lock();return}if(b.id==='s-sp'&&KEYS){showSp(b);return}
+ if(b.id==='undo'){const f=toastFn;toastOff();if(f&&KEYS)f();return}
+ if(b.id==='g-retry'){openStart();return}if(b.id==='g-out'||b.id==='s-out'){signOut(b);return}if(b.id==='s-lock'){lock();return}if(b.id==='s-sp'&&KEYS){showSp(b);return}
  if(!KEYS||busy)return;
- if(b.dataset.sp){st.space=b.dataset.sp;st.drill=null;st.af='all';st.cf=[];st.cfs=[];st.gc=null;st.gs=null;render()}
+ if(b.id==='popok'){popClose();render()}
+ else if(b.dataset.nw){const id=b.dataset.nw;popClose();if(b.dataset.nt==='ev'){const e=EV.find(x=>x.id===id);if(e){st.ev={...e};evSheet();showSheet()}}else openEdit(id)}
+ else if(b.dataset.tolink)linkSheet();
+ else if(b.id==='lk-go'){const a=$('lk-all').value;act(()=>linkMany(toLink().map(t=>t.id),a))}
+ else if(b.dataset.redit)recSheet(b.dataset.redit);
+ else if(b.id==='rx-s')saveRec();
+ else if(b.id==='s-np')passSheet();
+ else if(b.dataset.outbox)outSheet();
+ else if(b.id==='ox-try'){OUT.forEach(o=>delete o.err);close();sync()}
+ else if(b.id==='ox-drop'){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para descartar';return}OUT=OUT.filter(o=>!o.err);dPut('out',OUT);ROWS.clear();close();sync()}
+ else if(b.dataset.tm){st.tm=addM(st.tm,+b.dataset.tm);st.mr=0;render()}
+ else if(b.dataset.mr){st.mr=1;render()}
+ else if(b.dataset.sp){st.space=b.dataset.sp;st.drill=null;st.af='all';st.cf=[];st.cfs=[];st.gc=null;st.gs=null;render()}
  else if(b.dataset.cs){st.cs=st.cs?0:1;render()}
  else if(b.dataset.addev){addEv()}
  else if(b.dataset.edev){const e=EV.find(x=>x.id===b.dataset.edev);if(!e)return;st.ev={...e};evSheet();showSheet()}
@@ -517,7 +643,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   act(async()=>{const o=EV.find(x=>x.id===e.id),flip=o&&!o.sh,id=o&&!flip?o.id:uuid();
    await commit([{id,shared:true,rec:{type:'ev',by:ME,who:e.who,t:e.t.trim(),d:e.d,time:e.time,end:e.end,note:e.note.trim(),rep:e.rep,until:e.until}}],flip?[o.id]:[]);
    st.cal.d=e.d;st.cal.m=e.d.slice(0,7);close();render();toast(e.id?'Evento guardado':'Evento adicionado')})}
- else if(b.dataset.evdel){if(b.dataset.armed){act(async()=>{await commit([],[b.dataset.evdel]);close();render();toast('Evento apagado')})}else{b.dataset.armed='1';const lb=b.textContent;b.textContent='Toca outra vez para apagar';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=lb}},3000)}}
+ else if(b.dataset.evdel){if(b.dataset.armed){act(async()=>{await undoable([],[b.dataset.evdel],'Evento apagado',()=>{close();render()})})}else{b.dataset.armed='1';const lb=b.textContent;b.textContent='Toca outra vez para apagar';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=lb}},3000)}}
  else if(b.dataset.gr){const a=$('main').scrollTop,w=window.scrollY;st.gr=+b.dataset.gr;render();$('main').scrollTop=a;window.scrollTo(0,w)}
  else if(b.dataset.gc||b.dataset.gs){const a=$('main').scrollTop,w=window.scrollY;if(b.dataset.gc){st.gc=b.dataset.gc==='all'?null:b.dataset.gc;st.gs=null}else st.gs=b.dataset.gs==='all'?null:b.dataset.gs;render();$('main').scrollTop=a;window.scrollTo(0,w)}
  else if(b.dataset.af){st.af=b.dataset.af;render()}
@@ -542,7 +668,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.dataset.t){readAcc();st.ed.t=b.dataset.t;accSheet()}
  else if(b.dataset.edtx){openEdit(b.dataset.edtx)}
  else if(b.id==='psave'){confirmPay()}
- else if(b.dataset.del){if(b.dataset.armed){act(async()=>{const id=b.dataset.del,l=await linkId(id);await commit([],ROWS.has(l)?[id,l]:[id]);close();render();toast('Apagado')})}else{b.dataset.armed='1';b.textContent='Toca outra vez para apagar';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='Apagar'}},3000)}}
+ else if(b.dataset.del){if(b.dataset.armed){act(async()=>{const id=b.dataset.del,l=await linkId(id);await undoable([],ROWS.has(l)?[id,l]:[id],'Movimento apagado',()=>{close();render()})})}else{b.dataset.armed='1';b.textContent='Toca outra vez para apagar';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent='Apagar'}},3000)}}
  else if(b.dataset.dr!==undefined){st.drill=b.dataset.dr||null;render()}
  else if(b.dataset.sub){openCatEd(null,CAT[b.dataset.sub][3],false,b.dataset.sub)}
  else if(b.dataset.tr){openTr()}
@@ -560,7 +686,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
    if(e.from){st.cat=key;sheet()}else openCats(e.k);toast('Categoria guardada')})}
  else if(b.id==='cdel'){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para apagar';setTimeout(()=>{delete b.dataset.armed;b.textContent='Apagar categoria'},3000);return}
   const e=st.ce,fb=CAT[e.key][4]||(e.k==='inc'?'otherinc':'other'),gone=[e.key,...kids(e.key)];
-  act(async()=>{await commit(await Promise.all(gone.map(async x=>({id:await fixedId('cat|'+x),shared:true,rec:{type:'cat',key:x,gone:1,to:fb}}))));render();openCats(e.k);toast('Apagada. Os movimentos passaram para '+CAT[fb][0])})}
+  act(async()=>{await undoable(await Promise.all(gone.map(async x=>({id:await fixedId('cat|'+x),shared:true,rec:{type:'cat',key:x,gone:1,to:fb}}))),[],'Apagada. Os movimentos passaram para '+CAT[fb][0],()=>{render();openCats(e.k)})})}
  else if(b.id==='trsave'){const A=cents($('tam').value),x=st.tr;
   if(!A){toast('Escreve um valor, por exemplo 12,50');return}
   if(x.from===x.to){toast('Escolhe duas contas diferentes');return}
@@ -570,10 +696,10 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
   if(e.gt!=='none'&&!g){toast('Escreve o valor do plano');return}
   act(async()=>{await commit([{id:e.id||uuid(),shared:false,rec:{type:'acc',n,open:o,ty:e.t,gt:e.gt,ga:g}}]);close();render();toast('Conta guardada')})}
  else if(b.id==='adel'){const id=st.ed.id;if(T.some(t=>onAcc(t,id))||R.some(r=>r.acct===id)){toast('Esta conta tem movimentos, por isso não pode ser apagada',3500);return}
-  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para apagar';return}act(async()=>{await commit([],[id]);close();render();toast('Conta apagada')})}
+  if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para apagar';return}act(async()=>{await undoable([],[id],'Conta apagada',()=>{close();render()})})}
  else if(b.dataset.more==='Recurring'){openRec()}
  else if(b.dataset.rok){const r=R.find(x=>x.id===b.dataset.rok);if(!r)return;const A=cents($('ra'+r.id).value);if(!A){toast('Escreve um valor, por exemplo 12,50');return}confirmRec(r,A,b.dataset.rm)}
- else if(b.dataset.rstop){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para parar';return}const id=b.dataset.rstop;act(async()=>{const l=await linkId(id);await commit([],ROWS.has(l)?[id,l]:[id]);render();openRec()})}
+ else if(b.dataset.rstop){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para parar';return}const id=b.dataset.rstop;act(async()=>{const l=await linkId(id);await undoable([],ROWS.has(l)?[id,l]:[id],'Deixou de se repetir',()=>{render();openRec()})})}
  else if(b.dataset.rp){st.rp=st.rp?0:1;st.amt=$('amt').value;sheet()}
  else if(b.dataset.hm){const[y,m]=st.hm.split('-').map(Number),x=new Date(y,m-1+ +b.dataset.hm,15),k=x.getFullYear()+'-'+String(x.getMonth()+1).padStart(2,'0');if(k<=TODAY.slice(0,7)){st.hm=k;st.drill=null;render()}}
  else if(b.dataset.wp){st.wp=b.dataset.wp==='all'?null:b.dataset.wp;render()}
@@ -591,12 +717,12 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.id==='save')saveTx();
 });
 document.addEventListener('input',e=>{if(e.target.id==='q'){st.q=e.target.value;const p=e.target.selectionStart;render();const i=$('q');i.focus();try{i.setSelectionRange(p,p)}catch(x){}return}if(e.target.id==='sa'||e.target.id==='sb')return splitInput(e.target);if(e.target.id==='amt'){st.amt=e.target.value;const bx=$('splitbox');if(bx)bx.outerHTML=splitUI(cents(st.amt))}});
-document.addEventListener('change',e=>{if(e.target.id==='g-show'){['g-pp','g-pp2','g-ps','g-ps2'].forEach(i=>{if($(i))$(i).type=e.target.checked?'text':'password'});return}if(!KEYS)return;if(e.target.id==='hb'){st.hb=e.target.value;ls.set('hb',st.hb);render();return}if(e.target.id==='df'||e.target.id==='du'){st[e.target.id]=e.target.value;render();return}if(e.target.id==='evr'){readEv();if(st.ev.rep==='none')st.ev.until='';evSheet();return}if(e.target.id==='pn-a'||e.target.id==='pn-b'){const k=e.target.id.slice(3),n=e.target.value.trim();if(!n)e.target.value=U[k];else act(async()=>{await savePeople({[k]:{n}});render();toast('Nome guardado')});return}if(e.target.id==='acct')st.acct=e.target.value;if(e.target.id==='cp')st.ce.p=e.target.value;if(e.target.id==='tf')st.tr.from=e.target.value;if(e.target.id==='tt')st.tr.to=e.target.value;if(e.target.id==='paid'){st.paid=e.target.value;st.amt=$('amt').value;sheet()}});
+document.addEventListener('change',e=>{if(e.target.id==='np-show'){['np-0','np-1','np-2'].forEach(i=>{$(i).type=e.target.checked?'text':'password'});return}if(e.target.dataset&&e.target.dataset.lk){const id=e.target.dataset.lk,v=e.target.value;if(v&&KEYS)act(()=>linkMany([id],v));return}if(e.target.id==='g-show'){['g-pp','g-pp2','g-ps','g-ps2'].forEach(i=>{if($(i))$(i).type=e.target.checked?'text':'password'});return}if(!KEYS)return;if(e.target.id==='hb'){st.hb=e.target.value;ls.set('hb',st.hb);render();return}if(e.target.id==='df'||e.target.id==='du'){st[e.target.id]=e.target.value;render();return}if(e.target.id==='evr'){readEv();if(st.ev.rep==='none')st.ev.until='';evSheet();return}if(e.target.id==='pn-a'||e.target.id==='pn-b'){const k=e.target.id.slice(3),n=e.target.value.trim();if(!n)e.target.value=U[k];else act(async()=>{await savePeople({[k]:{n}});render();toast('Nome guardado')});return}if(e.target.id==='acct')st.acct=e.target.value;if(e.target.id==='cp')st.ce.p=e.target.value;if(e.target.id==='tf')st.tr.from=e.target.value;if(e.target.id==='tt')st.tr.to=e.target.value;if(e.target.id==='paid'){st.paid=e.target.value;st.amt=$('amt').value;sheet()}});
 (function(){const v=window.visualViewport;if(!v)return;const fit=()=>{const e=$('sheet');e.style.height=v.height+'px';e.style.top=v.offsetTop+'px'};v.addEventListener('resize',fit);v.addEventListener('scroll',fit);fit()})();
 document.addEventListener('focusin',e=>{const t=e.target;if(t.closest&&t.closest('#sheet')&&/INPUT|SELECT/.test(t.tagName))setTimeout(()=>t.scrollIntoView({block:'center',behavior:'smooth'}),300)});
-$('scrim').onclick=close;
+$('scrim').onclick=()=>{popClose();close()};
 // Android's Back button closes an open panel instead of leaving the app.
-(function(){let pushed=false,mine=0;new MutationObserver(()=>{const on=$('sheet').classList.contains('on');
-  if(on&&!pushed){pushed=true;history.pushState({sheet:1},'')}else if(!on&&pushed){pushed=false;mine++;history.back()}}).observe($('sheet'),{attributes:true,attributeFilter:['class']});
- window.addEventListener('popstate',()=>{if(mine){mine--;return}if(pushed){pushed=false;close()}})})();
+(function(){let pushed=false,mine=0;const mo=new MutationObserver(()=>{const on=$('sheet').classList.contains('on')||$('pop').classList.contains('on');
+  if(on&&!pushed){pushed=true;history.pushState({sheet:1},'')}else if(!on&&pushed){pushed=false;mine++;history.back()}});['sheet','pop'].forEach(i=>mo.observe($(i),{attributes:true,attributeFilter:['class']}));
+ window.addEventListener('popstate',()=>{if(mine){mine--;return}if(pushed){pushed=false;popClose();close()}})})();
 boot();

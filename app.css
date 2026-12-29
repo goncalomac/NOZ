@@ -140,3 +140,8 @@ body.busy .save,body.busy .del,body.busy .hold{opacity:.5;pointer-events:none}
 .top0{justify-content:center;margin-bottom:12px}
 .big input{text-align:right;field-sizing:content;width:auto;min-width:1.2ch;max-width:8ch}
 @supports not (field-sizing:content){.big input{width:6ch}}
+.pop{position:fixed;left:50%;top:50%;transform:translate(-50%,-46%);width:min(400px,calc(100% - 32px));max-height:80dvh;display:flex;flex-direction:column;background:var(--sheet);border-radius:22px;padding:20px;z-index:12;opacity:0;pointer-events:none;transition:opacity .2s,transform .2s}
+.pop.on{opacity:1;pointer-events:auto;transform:translate(-50%,-50%)}
+.poplist{overflow-y:auto;overscroll-behavior:contain}.poplist .row{gap:12px}.how-novo{background:var(--brand);color:#fff}.how-apagado{color:#D4574B}
+.toast.tap{pointer-events:auto}.toast button{margin-left:14px;font-weight:700;text-decoration:underline;padding:6px 4px}
+.stat{display:block;width:100%;text-align:center;font-size:13px;color:var(--mute);margin:-6px 0 12px}.stat.neg{color:#D4574B}

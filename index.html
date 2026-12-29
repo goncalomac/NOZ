@@ -2,7 +2,7 @@
 <html lang="pt-PT">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://cwfqmdopuaefshunxupr.supabase.co wss://cwfqmdopuaefshunxupr.supabase.co; manifest-src 'self'; base-uri 'none'; form-action 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'self'; style-src 'self' 'unsafe-inline'; font-src 'self'; img-src 'self' data:; connect-src https://cwfqmdopuaefshunxupr.supabase.co wss://cwfqmdopuaefshunxupr.supabase.co; manifest-src 'self'; worker-src 'self'; base-uri 'none'; form-action 'none'">
 <title>NOZ</title>
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, interactive-widget=resizes-content">
 <meta name="robots" content="noindex">
@@ -24,6 +24,7 @@
 <div class="scrim" id="scrim"></div>
 <div class="sheet" id="sheet" role="dialog" aria-label="Detalhes"></div>
 <button class="sx" id="sx" aria-label="Fechar">✕</button>
+<div class="pop" id="pop" role="dialog" aria-label="O que mudou"></div>
 <div class="toast" id="toast" role="status"></div>
 <script src="vendor/supabase-2.45.4.js"></script>
 <script src="app.js"></script>

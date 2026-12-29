@@ -84,8 +84,7 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  await a.evaluate(()=>openAcc(ACC[0].id));await a.click('[data-gt=budget]');await a.fill('#ag','500');await a.click('#asave');await closed(a);
  // export
  await a.evaluate(()=>openSettings());const[d]=await Promise.all([a.waitForEvent('download'),a.click('#sheet [data-export]')]);const f=S+'x.xlsx';await d.saveAs(f);const X=require('../vendor/xlsx-0.18.5.js').read(fs.readFileSync(f));eq('excel',[X.SheetNames.length,Math.round(X.Sheets.Contas.E2.v*100)===await bal(a,N)],[5,true]);await a.click('#sx');
- // failure doesn't lose the form
- await a.click('[data-tab=home]');await a.click('[data-sp=me]');await a.click('#fab');await a.fill('#amt','7');const n0=await val(a,'T.length');L.net.down=true;await a.click('#save');await toast(a,'Não foi guardado');eq('offline save: nothing faked, form kept',[await val(a,'T.length'),await a.inputValue('#amt')],[n0,'7']);L.net.down=false;await a.waitForFunction(()=>!busy);await a.click('#save');await toast(a,'Guardado');await closed(a);
+ await a.click('[data-tab=home]');await a.click('[data-sp=me]');await a.click('#fab');await a.fill('#amt','7');await a.click('#save');await toast(a,'Guardado');await closed(a);
  await a.waitForTimeout(400);await a.screenshot({path:S+'4-home.png',fullPage:false});await a.evaluate(()=>{document.querySelector('#main').scrollTop=1e5});await a.waitForTimeout(100);await a.screenshot({path:S+'4b-home.png'});
  await a.evaluate(()=>{st.tab='txs';render()});await a.screenshot({path:S+'7-activity.png'});
  // server only has ciphertext
@@ -96,12 +95,12 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  eq('only private asked',await a.$('#g-ps'),null);await a.screenshot({path:S+'8-unlock.png'});await un(a,{'g-pp':PP.rui});await a.waitForFunction(()=>/frase privada não está certa/.test(document.querySelector('#gmsg').textContent));await a.check('#g-keep');await un(a,{'g-pp':PP.ana});await app(a);
  L.net.maxRows=7;await a.reload();await app(a);eq('stays unlocked, paging, same numbers',await val(a,'JSON.stringify([ACC.map(x=>bal(x.id)),net(),T.length])'),snap);L.net.maxRows=1000;
  // someone set up before this change is asked for the shared one once, then never again
- await L.pool.query('delete from items where id=$1',[await val(r,'spId()')]);await r.reload();await r.waitForSelector('#f-unlock');eq('older setup asks both',[!!await r.$('#g-ps'),!!await r.$('#g-pp2')],[true,false]);
+ await L.pool.query('delete from items where id=$1',[await val(r,'spId()')]);await r.evaluate(async()=>{clearTimeout(cacheT);await kv('data','readwrite',x=>x.clear());ls.del('me')});await r.reload();await r.waitForSelector('#f-unlock');eq('older setup asks both',[!!await r.$('#g-ps'),!!await r.$('#g-pp2')],[true,false]);
  await un(r,{'g-pp':PP.rui,'g-ps':PP.sh});await app(r);await r.evaluate(()=>openSettings());await r.click('#s-sp');eq('settings shows shared passphrase',await r.textContent('#sp-t'),PP.sh);await r.screenshot({path:S+'9-settings.png',fullPage:true});
  await r.click('#s-lock');await r.waitForSelector('#f-unlock');eq('then only private',await r.$('#g-ps'),null);await un(r,{'g-pp':PP.rui});await app(r);eq('shared data opens',await val(r,'BAD===0&&T.some(t=>t.shared)'),true);
  eq('partner gets no private keys record',await val(a,'[...ROWS.values()].filter(x=>x.rec.type==="sharedpass").length'),1);
  // delete
- const t0=await val(r,'T.length');await a.evaluate(()=>openEdit(T.find(t=>t.t.startsWith('Dinner')).id));await a.click('[data-del]');await a.click('[data-del]');await toast(a,'Apagado');await r.waitForFunction(n=>T.length===n-1,t0);eq('delete reaches partner',1,1);
+ const t0=await val(r,'T.length');await a.evaluate(()=>openEdit(T.find(t=>t.t.startsWith('Dinner')).id));await a.click('[data-del]');await a.click('[data-del]');await toast(a,'Movimento apagado');await r.waitForFunction(n=>T.length===n-1,t0);eq('delete reaches partner',1,1);
  // install and Back button
  const cdp=await a.context().newCDPSession(a);eq('installable',(await cdp.send('Page.getInstallabilityErrors')).installabilityErrors.map(x=>x.errorId).filter(x=>x!=='in-incognito'),[]);
  const man=await cdp.send('Page.getAppManifest');eq('manifest clean',[man.errors,JSON.parse(man.data).display],[[],'standalone']);
@@ -111,6 +110,6 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  await a.evaluate(()=>openEdit(T.find(t=>t.shared).id));await a.waitForTimeout(400);await a.screenshot({path:S+'10-edit.png'});await a.click('#sx');await closed(a);
  // every screen renders
  for(const p of[a,r])for(const s of['me','partner','together'])for(const t of['home','txs','cal','accounts','more'])await p.evaluate(([s,t])=>{st.space=s;st.tab=t;render()},[s,t]);
- await a.evaluate(()=>openSettings());await a.click('#s-out');await a.waitForSelector('#f-login');eq('signed out, keys wiped',await val(a,'KEYS===null&&ROWS.size===0'),true);await a.reload();await a.waitForSelector('#f-login');
+ await a.evaluate(()=>openSettings());await Promise.all([a.waitForNavigation(),a.click('#s-out')]);await a.waitForSelector('#f-login');eq('signed out, keys wiped',await val(a,'KEYS===null&&ROWS.size===0'),true);await a.reload();await a.waitForSelector('#f-login');
  }catch(x){bad++;console.log('CRASH',x.stack.slice(0,900));for(const c of env.browser.contexts())for(const p of c.pages())console.log(await p.evaluate(()=>[document.querySelector('#toast')?.textContent,document.querySelector('#gmsg')?.textContent]).catch(()=>0))}
  const real=L.errs.filter(x=>!/fetch|AuthRetry|invalid_cred/i.test(x));eq('no page errors',real,[]);console.log(ok,'passed',bad,'failed');await env.browser.close();env.srv.close();await L.pool.end()})();
