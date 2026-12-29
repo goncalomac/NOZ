@@ -145,3 +145,4 @@ body.busy .save,body.busy .del,body.busy .hold{opacity:.5;pointer-events:none}
 .poplist{overflow-y:auto;overscroll-behavior:contain}.poplist .row{gap:12px}.how-novo{background:var(--brand);color:#fff}.how-apagado{color:#D4574B}
 .toast.tap{pointer-events:auto}.toast button{margin-left:14px;font-weight:700;text-decoration:underline;padding:6px 4px}
 .stat{display:block;width:100%;text-align:center;font-size:13px;color:var(--mute);margin:-6px 0 12px}.stat.neg{color:#D4574B}
+.eye{vertical-align:middle;margin-left:6px;padding:8px;color:var(--mute);line-height:0}.eye svg{display:inline-block}.hid .num.neg{color:inherit}#s-back{padding:6px 12px 6px 0}

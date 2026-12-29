@@ -3,8 +3,9 @@
 A private money app for two. Plain JavaScript, no build step, hosted on GitHub Pages from `main` and `/ (root)`.
 
 - `index.html`, `app.css`, `app.js`: the app
-- `vendor/`: supabase-js 2.45.4 and SheetJS 0.18.5, kept here so nothing loads from other sites
+- `excel.js`: writes the Excel file (sheets, charts, encrypted copy) and restores from it; loaded only when needed
+- `vendor/`: supabase-js 2.45.4, kept here so nothing loads from other sites
 - `tests/`: checks with made-up data against a local Postgres and a fake server (needs `pg` and `playwright`)
 
 The key in `app.js` is the publishable key and is meant to be public. Entries are encrypted on the phone before they are saved.
-Do not change the encryption settings (salts, rounds, format) in `app.js`: existing data would become unreadable.
+Do not change the encryption settings (salts, rounds, format) in `app.js` or the copy format in `excel.js`: existing data would become unreadable.

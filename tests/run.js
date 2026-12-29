@@ -71,7 +71,7 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  await r.waitForFunction(()=>Object.values(CAT).some(c=>c[0]==='Coffee'));const ck=await val(r,'Object.keys(CAT).find(k=>CAT[k][0]==="Coffee")');await r.evaluate(()=>{st.space='me';st.tab='home';render()});await r.click('#fab');await r.fill('#amt','3');await r.click('#sheet [data-c=food]');await r.click(`#sheet [data-c=${ck}]`);await r.fill('#ttl','Latte');await r.click('#save');await closed(r);
  await a.evaluate(k=>openCatEd(k,null,false),ck);await a.click('#cdel');await a.click('#cdel');await toast(a,'Os movimentos passaram');await a.click('#sx');await r.waitForFunction(()=>T.find(t=>t.t==='Latte').cat==='food');eq('deleted category falls back on partner phone',1,1);
  // names, events
- await a.evaluate(()=>openSettings());await a.fill('#pn-b','Rui P');await a.press('#pn-b','Tab');await toast(a,'Nome guardado');await r.waitForFunction(()=>U.a==='Rui P'&&U.b==='Ana');eq('names swap',1,1);await a.click('[data-pcol="a|#D4574B"]');await r.waitForFunction(()=>st.pc.b==='#D4574B');await a.click('#sx');
+ await a.evaluate(()=>openSettings('perfil'));await a.fill('#pn-b','Rui P');await a.press('#pn-b','Tab');await toast(a,'Nome guardado');await r.waitForFunction(()=>U.a==='Rui P'&&U.b==='Ana');eq('names swap',1,1);await a.click('[data-pcol="a|#D4574B"]');await r.waitForFunction(()=>st.pc.b==='#D4574B');await a.click('#sx');
  const ev=async(p,sp,t,h,who)=>{await p.click('[data-tab=cal]');await p.click(`[data-sp=${sp}]`);await p.click('[data-addev]');await p.fill('#evt',t);if(h)await p.fill('#evh',h);if(who)await p.click(`[data-evw=${who}]`);await p.click('#evsave');await toast(p,'Evento adicionado');await closed(p)};
  await ev(a,'me','Dentista','10:30');await ev(a,'together','Cinema','20:00');await r.waitForFunction(()=>EV.length===2);await ev(r,'me','Futebol','19:00');await ev(r,'partner','Consulta','15:00');await a.waitForFunction(()=>EV.length===4);
  const see=async(p,sp)=>{await p.click('[data-tab=cal]');await p.click(`[data-sp=${sp}]`);return p.$$eval('.evr .tt b',x=>x.map(e=>e.textContent))};
@@ -83,7 +83,7 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  // budget
  await a.evaluate(()=>openAcc(ACC[0].id));await a.click('[data-gt=budget]');await a.fill('#ag','500');await a.click('#asave');await closed(a);
  // export
- await a.evaluate(()=>openSettings());const[d]=await Promise.all([a.waitForEvent('download'),a.click('#sheet [data-export]')]);const f=S+'x.xlsx';await d.saveAs(f);const X=require('../vendor/xlsx-0.18.5.js').read(fs.readFileSync(f));eq('excel',[X.SheetNames.length,Math.round(X.Sheets.Contas.E2.v*100)===await bal(a,N)],[5,true]);await a.click('#sx');
+ await a.evaluate(()=>openSettings('dados'));const[d]=await Promise.all([a.waitForEvent('download'),a.click('#sheet [data-export]')]);const f=S+'x.xlsx';await d.saveAs(f);const X=require('./xlsx-0.18.5.js').read(fs.readFileSync(f));eq('excel',[X.SheetNames.length,Math.round(X.Sheets.Contas.D5.v*100)===await bal(a,N)],[9,true]);await a.click('#sx');
  await a.click('[data-tab=home]');await a.click('[data-sp=me]');await a.click('#fab');await a.fill('#amt','7');await a.click('#save');await toast(a,'Guardado');await closed(a);
  await a.waitForTimeout(400);await a.screenshot({path:S+'4-home.png',fullPage:false});await a.evaluate(()=>{document.querySelector('#main').scrollTop=1e5});await a.waitForTimeout(100);await a.screenshot({path:S+'4b-home.png'});
  await a.evaluate(()=>{st.tab='txs';render()});await a.screenshot({path:S+'7-activity.png'});
@@ -96,7 +96,7 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  L.net.maxRows=7;await a.reload();await app(a);eq('stays unlocked, paging, same numbers',await val(a,'JSON.stringify([ACC.map(x=>bal(x.id)),net(),T.length])'),snap);L.net.maxRows=1000;
  // someone set up before this change is asked for the shared one once, then never again
  await L.pool.query('delete from items where id=$1',[await val(r,'spId()')]);await r.evaluate(async()=>{clearTimeout(cacheT);await kv('data','readwrite',x=>x.clear());ls.del('me')});await r.reload();await r.waitForSelector('#f-unlock');eq('older setup asks both',[!!await r.$('#g-ps'),!!await r.$('#g-pp2')],[true,false]);
- await un(r,{'g-pp':PP.rui,'g-ps':PP.sh});await app(r);await r.evaluate(()=>openSettings());await r.click('#s-sp');eq('settings shows shared passphrase',await r.textContent('#sp-t'),PP.sh);await r.screenshot({path:S+'9-settings.png',fullPage:true});
+ await un(r,{'g-pp':PP.rui,'g-ps':PP.sh});await app(r);await r.evaluate(()=>openSettings('seguranca'));await r.click('#s-sp');eq('settings shows shared passphrase',await r.textContent('#sp-t'),PP.sh);await r.screenshot({path:S+'9-settings.png',fullPage:true});
  await r.click('#s-lock');await r.waitForSelector('#f-unlock');eq('then only private',await r.$('#g-ps'),null);await un(r,{'g-pp':PP.rui});await app(r);eq('shared data opens',await val(r,'BAD===0&&T.some(t=>t.shared)'),true);
  eq('partner gets no private keys record',await val(a,'[...ROWS.values()].filter(x=>x.rec.type==="sharedpass").length'),1);
  // delete

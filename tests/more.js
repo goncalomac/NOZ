@@ -65,7 +65,7 @@ try{
  await a.waitForFunction(()=>!syncing);
  // 6. change passphrase, with a second phone of the same person
  const a2=await L.phone(env,'ana2');await login(a2,'ana@example.com','test-ana');await unlock(a2,PA);if(await a2.$('#pop.on'))await a2.click('#popok');
- const tl=await val(a,'T.length'),NEW='uma frase nova bem longa';await a.evaluate(()=>openSettings());await a.click('#s-np');await a.waitForTimeout(300);await a.screenshot({path:S+'27-pass.png'});
+ const tl=await val(a,'T.length'),NEW='uma frase nova bem longa';await a.evaluate(()=>openSettings('seguranca'));await a.click('#s-np');await a.waitForTimeout(300);await a.screenshot({path:S+'27-pass.png'});
  const ch=async(c,n,m)=>{await a.fill('#np-0',c);await a.fill('#np-1',n);await a.fill('#np-2',m||n);await a.click('#f-pass .save')};const pm=x=>a.waitForFunction(x=>document.querySelector('#pmsg').textContent.includes(x),x);
  await ch('errada errada 1',NEW);await pm('atual não está certa');await ch(PA,NEW,'outra');await pm('não são iguais');await ch(PA,SH);await pm('diferente da partilhada');L.net.down=true;await ch(PA,NEW);await pm('Precisas de internet');L.net.down=false;eq('refusals',1,1);
  await ch(PA,NEW);await toast(a,'Frase privada mudada');eq('nothing lost',[await val(a,'T.length'),await val(a,'BAD')],[tl,0]);
