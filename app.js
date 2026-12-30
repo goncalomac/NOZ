@@ -98,11 +98,11 @@ async function undoable(ups,dels,msg,after){const ids=[...new Set([...ups.map(u=
  await commit(ups,dels);after();toast(msg,7000,()=>act(async()=>{await commit(was,fresh);refresh();if($('sheet').classList.contains('on')&&$('cat-list'))openCats(st.ck);toast('Anulado')}))}
 async function act(fn){if(busy)return;busy=true;document.body.classList.add('busy');
  try{await fn()}catch(e){console.error(e);toast('Não foi guardado. '+nice(e),4500)}finally{busy=false;document.body.classList.remove('busy')}}
-let evq=Promise.resolve();
+let evq=Promise.resolve(),chT;
 function onChange(p){changes++;evq=evq.then(async()=>{if(!KEYS)return;
   if(p.eventType==='DELETE')ROWS.delete(p.old.id);
-  else{const r=p.new;try{if(OUT.some(o=>o.rows.some(x=>x.id===r.id)||o.dels.includes(r.id)))return;ROWS.set(r.id,{...rawOf(r),rec:await unseal(r)})}catch(e){sync();return}}
-  rebuild();cacheRows();refresh()}).catch(e=>console.error(e))}
+  else{const r=p.new,h=ROWS.get(r.id);if(h&&h.blob===r.blob)return;try{if(OUT.some(o=>o.rows.some(x=>x.id===r.id)||o.dels.includes(r.id)))return;ROWS.set(r.id,{...rawOf(r),rec:await unseal(r)})}catch(e){sync();return}}
+  clearTimeout(chT);chT=setTimeout(()=>{if(!KEYS)return;rebuild();cacheRows();refresh()},60)}).catch(e=>console.error(e))}
 async function refresh(){if(!KEYS)return;const q=document.activeElement&&document.activeElement.id==='q',m=$('main'),y=m.scrollTop,p=q?$('q').selectionStart:0;render();m.scrollTop=y;if(q){$('q').focus();try{$('q').setSelectionRange(p,p)}catch(e){}}}
 let syncing=false;
 async function sync(){if(!KEYS||syncing||busy)return;syncing=true;const n=today();if(n!==TODAY){const k=TODAY.slice(0,7);if(st.hm===k)st.hm=n.slice(0,7);if(st.tm===k)st.tm=n.slice(0,7);TODAY=n}
@@ -166,7 +166,7 @@ const toLink=()=>T.filter(t=>t.shared&&t.kind==='exp'&&t.paid==='a'&&!(t.id in L
 async function linkOps(tx,acct){const id=await linkId(tx);if(acct)return{ups:[{id,shared:false,rec:{type:'link',tx,acct}}],dels:[]};return{ups:[],dels:ROWS.has(id)?[id]:[]}}
 async function savePeople(ch){const p={a:{n:U.a,c:st.pc.a||''},b:{n:U.b,c:st.pc.b||''}};Object.keys(ch).forEach(k=>Object.assign(p[k],ch[k]));
  await commit([{id:await fixedId('people'),shared:true,rec:{type:'people',by:ME,a:p.a,b:p.b}}])}
-async function saveCat(key,o){await commit([{id:await fixedId('cat|'+key),shared:true,rec:{type:'cat',key,...o}}])}
+async function saveCat(key,o){const id=await fixedId('cat|'+key);await commit([{id,shared:true,rec:{type:'cat',key,...o,...keepIm(id)}}])}
 
 /* ---------- sign in and unlock ---------- */
 function gate(h){$('app').hidden=true;$('fab').hidden=true;$('gate').hidden=false;$('gate').innerHTML=`<div class="brand" style="justify-content:center;margin:0 0 26px">${logo(44,11)}<b style="font-size:28px">NOZ</b></div>${h}`}
@@ -226,7 +226,7 @@ async function doUnlock(){const pp=$('g-pp').value,n=need;let ps=n.sp?null:$('g-
  await enter(n.raw)}
 async function enter(raw){try{await openRows(raw)}catch(e){if(e===RELOCK)return relock();throw e}
  need=null;$('gate').innerHTML='';$('gate').hidden=true;$('app').hidden=false;$('fab').hidden=false;st.tab='home';st.hm=st.tm=TODAY.slice(0,7);render();draftLoad();sync()}
-function wipe(){clearTimeout(cacheT);draftKeep();st.nw=0;st.dr=null;st.amt=st.title='';KEYS=null;ROWS.clear();T=[];ACC=[];R=[];EV=[];LINK={};st.space='me';st.q='';st.so=0;if(chan){sb.removeChannel(chan);chan=null}$('main').innerHTML='';$('sheet').innerHTML='';$('pop').classList.remove('on');close();toastOff()}
+function wipe(){clearTimeout(cacheT);draftKeep();st.nw=0;st.dr=st.im=null;st.amt=st.title='';KEYS=null;ROWS.clear();T=[];ACC=[];R=[];EV=[];LINK={};st.space='me';st.q='';st.so=0;if(chan){sb.removeChannel(chan);chan=null}$('main').innerHTML='';$('sheet').innerHTML='';$('pop').classList.remove('on');close();toastOff()}
 function showSp(b){const r=[...ROWS.values()].find(x=>x.rec.type==='sharedpass'),t=$('sp-t');
  if(b.textContent==='Esconder'){openSettings('seguranca');return}
  if(!r){t.textContent='Ainda não está guardada neste utilizador. Bloqueia a NOZ e desbloqueia-a outra vez para a guardar.';b.remove();return}
@@ -521,9 +521,9 @@ const TYN={Bank:'Banco',Savings:'Poupança',Cash:'Dinheiro',Spending:'Gastos',De
  <button class="save" id="asave">Guardar conta</button>${e.id?'<button class="del" id="adel">Apagar conta</button>':''}`}
 function readAcc(){st.ed.n=$('an').value;st.ed.open=$('ao').value.trim();if($('ag'))st.ed.ga=$('ag').value.trim()}
 function openAcc(id){const a=ACC.find(x=>x.id===id);st.ed=a?{id,n:a.n,open:String(a.open/100).replace('.',','),vis:a.o,t:a.ty||'',gt:a.gt||'none',ga:a.ga||a.gt==='goal'?String(a.ga/100).replace('.',','):''}:{id:null,n:'',open:'',vis:'a',t:'',gt:'none',ga:''};accSheet();showSheet()}
-function openTr(id){const m=ACC,t=id?T.find(x=>x.id===id):null;if(m.length<2){toast('Adiciona primeiro uma segunda conta');return}
+function openTr(id){const m=ACC,t=id?T.find(x=>x.id===id):null;if(!t&&m.length<2){toast('Adiciona primeiro uma segunda conta');return}
  st.tr={id:id||null,from:t?t.from:m[0].id,to:t?t.to:(m[1]||m[0]).id,d:t?t.d:TODAY};
- const opt=s=>m.map(a=>`<option value="${a.id}" ${s===a.id?'selected':''}>${a.n} (${eurS(bal(a.id))})</option>`).join('');
+ const opt=s=>(id&&!m.some(a=>a.id===s)?'<option value="" selected>Sem conta</option>':'')+m.map(a=>`<option value="${a.id}" ${s===a.id?'selected':''}>${a.n} (${eurS(bal(a.id))})</option>`).join('');
  $('sheet').innerHTML=`<h2 style="font-size:22px;margin-bottom:6px">${id?'Editar transferência':'Transferir entre as minhas contas'}</h2>
  <div class="big"><input id="tam" inputmode="decimal" placeholder="0" value="${t?inp(t.amt):''}" aria-label="Valor"><span>€</span></div>
  <div class="f"><span>De</span><select id="tf">${opt(st.tr.from)}</select></div>
@@ -554,7 +554,7 @@ function detSheet(){const d=st.det;if(d.k&&!CAT[d.k])d.k=null;const{l,n,cats,tot
  $('sheet').innerHTML=`<div id="det">${h}</div>`}
 // Goes one step in; Back returns to where the list was.
 function deeper(show){const y=$('sheet').scrollTop;subPage(()=>{detSheet();$('sheet').scrollTop=y});show();$('sheet').scrollTop=0}
-const VER='1.14',VDAY='30 de dezembro de 2026';
+const VER='1.15',VDAY='30 de dezembro de 2026';
 const setRow=(k,t,d,x='')=>`<button class="acc" style="width:100%;text-align:left" data-set="${k}"><span><b>${t}</b><div class="sm mute">${d}</div></span><span class="mute">${x||'›'}</span></button>`;
 const ago=t=>{if(!t)return'Ainda não';const m=Math.floor((Date.now()-t)/60000),d=new Date(t),h=pad(d.getHours())+':'+pad(d.getMinutes()),k=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());return m<1?'Agora mesmo':m<60?`Há ${m} minuto${m===1?'':'s'}`:k===today()?'Hoje às '+h:fmtD(k)+' às '+h};
 const SETS={
@@ -565,7 +565,8 @@ const SETS={
  <button class="addacc" id="s-lock">Bloquear a NOZ</button>`,
  dados:()=>{const k=ls.get('bk.'+ME);return`<div class="card"><b>Guardar em Excel</b><div class="sm mute">Resumo com gráficos, movimentos, contas e calendário. O mesmo ficheiro serve de cópia de segurança.</div><button class="save" style="position:static" data-export="1">Guardar Excel</button><div class="sm mute" style="margin-top:10px">Última cópia neste telemóvel: ${okDate(k)?fmtD(k)+' de '+k.slice(0,4):'nenhuma'}</div></div>
  <div class="card" style="margin-top:12px"><b>Repor uma cópia</b><div class="sm mute">Escolhe um Excel guardado pela NOZ. Vês primeiro o que falta e só depois decides.</div><button class="chip" id="s-rb" style="margin-top:10px">Escolher ficheiro</button><input type="file" id="rb-f" accept=".xlsx,application/vnd.openxmlformats-officedocument.spreadsheetml.sheet" hidden></div>
- <p class="sm mute" style="margin-top:12px">Guarda o ficheiro num sítio seguro: quem o tiver consegue ler as folhas normais. As contas privadas de ${U.b} nunca lá estão.</p>`},
+ <div class="card" style="margin-top:12px"><b>Importar da MyExpenses</b><div class="sm mute">Lê o ficheiro CSV dessa app, aqui no telemóvel. Vês primeiro o que vai entrar.</div><button class="chip" id="s-im" style="margin-top:10px">Escolher ficheiro</button><input type="file" id="im-f" hidden>${[...ROWS.values()].filter(r=>r.rec.type==='imp').sort((a,b)=>b.rec.at.localeCompare(a.rec.at)).map(r=>`<div class="acc" style="margin-top:4px"><span class="sm">Importação de ${fmtD(r.rec.at)}<br><span class="mute">${r.rec.n===1?'1 movimento':r.rec.n+' movimentos'}</span></span><button class="chip neg" data-imx="${r.id}">Anular</button></div>`).join('')}</div>
+ <p class="sm mute" style="margin-top:12px">Guarda o Excel num sítio seguro: quem o tiver consegue ler as folhas normais. As contas privadas de ${U.b} nunca lá estão.</p>`},
  sobre:()=>{const w=waiting().length;return`<div class="card"><div class="acc"><span><b>Versão ${VER}</b><div class="sm mute" id="ver-t">${VDAY}</div></span></div><div class="acc"><span><b>Última sincronização</b><div class="sm mute" id="syn-t">${ago(+ls.get('sync'))}${st.off?'. Sem internet agora':''}</div></span></div><div class="acc"><span><b>Por enviar</b><div class="sm mute">${w?(w===1?'1 alteração':w+' alterações'):'Nada, está tudo enviado'}</div></span></div></div><button class="addacc" id="s-sync">Sincronizar agora</button>`}};
 const SETT={perfil:'Perfil',seguranca:'Segurança',dados:'Os meus dados',sobre:'Sobre'};
 function openSettings(p){st.set=p||'';if(!p){$('sheet').innerHTML=`<h2 style="font-size:22px;margin-bottom:12px">Definições</h2><div class="card">${setRow('perfil','Perfil','Nomes e cores')}${setRow('seguranca','Segurança','Esconder valores, frases secretas e bloquear')}${setRow('dados','Os meus dados','Guardar em Excel e repor uma cópia')}${setRow('sobre','Sobre','Versão e última sincronização')}</div><button class="del" id="s-out">Terminar sessão</button>`;showSheet();return}
@@ -574,7 +575,9 @@ function openSettings(p){st.set=p||'';if(!p){$('sheet').innerHTML=`<h2 style="fo
 async function checkVer(){let t=VDAY;try{const x=/const VER='([\d.]+)'/.exec(await(await fetch('app.js?v',{cache:'no-store'})).text());t=x&&x[1]!==VER?'new':'Tens a versão mais recente, de '+VDAY}catch(e){}
  const e=$('ver-t');if(!e)return;if(t==='new'){e.innerHTML='Há uma versão nova. <button id="s-new" style="color:var(--brand);font-weight:600">Atualizar</button>'}else e.textContent=t}
 function setHide(v){st.hide=v?1:0;ls.set('hide',v?'1':'');document.body.classList.toggle('hid',!!v)}
-const loadXlsx=()=>window.makeBook?Promise.resolve():new Promise((ok,no)=>{const s=document.createElement('script');s.src='excel.js';s.onload=ok;s.onerror=()=>{s.remove();no()};document.head.appendChild(s)});
+const loadPart=f=>new Promise((ok,no)=>{const s=document.createElement('script');s.src=f;s.onload=ok;s.onerror=()=>{s.remove();no()};document.head.appendChild(s)});
+const loadXlsx=()=>window.makeBook?Promise.resolve():loadPart('excel.js');
+async function withImport(fn){if(!window.importReady)try{await loadPart('import.js')}catch(e){toast('Esta parte não carregou. Verifica a internet.',3500);return}await fn()}
 async function withXlsx(fn){try{await loadXlsx()}catch(e){toast('A parte do Excel não carregou. Verifica a internet.',3500);return}if(!window.CompressionStream){toast('Atualiza o Chrome para usar o Excel',3500);return}await fn()}
 function openPay(from,amt,settle,id){const t=id?T.find(x=>x.id===id):null;st.pay=t?{id,from:t.from,amt:inp(t.amt),note:t.note||'',acct:t.acct||'',d:t.d,settle:false}:{from,amt:amt?inp(amt):'',note:'',acct:'',d:TODAY,settle:!!settle};paySheet();showSheet()}
 function readPay(){const p=st.pay;p.amt=$('pamt').value;p.note=$('pnote').value;p.acct=$('pacct').value;p.d=$('pdt').value||p.d}
@@ -673,6 +676,8 @@ function autoCat(){if(!st.nw||st.cm)return false;const g=guess(st.title,st.kind)
 let toastT,toastFn=null;function toastOff(){$('toast').classList.remove('on','tap');toastFn=null}
 function toast(m,ms,undo){const t=$('toast');t.textContent=m;toastFn=undo||null;if(undo){const b=document.createElement('button');b.id='undo';b.textContent='Anular';t.appendChild(b)}t.classList.toggle('tap',!!undo);t.classList.add('on');clearTimeout(toastT);toastT=setTimeout(toastOff,ms||1800)}
 
+// Keeps the mark of the import a record came from.
+const keepIm=id=>{const r=ROWS.get(id);return r&&r.rec.im?{im:r.rec.im}:{}};
 const txRec=o=>({type:'tx',by:ME,...o});
 function recRec(r,last,amt){const o={type:'rec',by:ME,t:r.t,cat:r.cat,kind:r.kind,amt,day:r.day,last,r:r.r};if(r.shared)o.paid=r.paid;else o.acct=r.acct||'';return{id:r.id,shared:!!r.shared,rec:o}}
 function confirmRec(r,A,m){act(async()=>{if(r.last>=m){openRec();toast('Já foi adicionado');return}const id=await fixedId('recurring|'+r.id+'|'+m),o={kind:r.kind,t:r.t,cat:r.cat,amt:A,d:dayIn(m,r.day)},sa=Math.round(A*r.r),l=r.shared?await linkOps(id,r.acct):{ups:[]};
@@ -685,7 +690,7 @@ function saveTx(){const A=cents($('amt').value);if(!A){toast('Escreve um valor, 
  const old=st.editId?T.find(x=>x.id===st.editId):null,shared=!!(st.shared&&st.kind==='exp'),acct=$('acct').value,flip=old&&!!old.shared!==shared,id=old&&!flip?old.id:uuid();
  const o={kind:st.kind,t:$('ttl').value.trim()||CAT[st.cat][0],cat:st.cat,amt:A,d:$('dt').value||st.date};
  if(shared){const s=shares(A);o.paid=st.paid;o.split=old&&old.shared&&old.amt===A&&st.sm==='eq'&&st.inc.a&&st.inc.b&&Math.abs(old.split.a-old.split.b)<=1?old.split:{a:s.a,b:s.b}}else o.acct=acct;
- act(async()=>{const ups=[{id,shared,rec:txRec(o)}],dels=[];
+ act(async()=>{const ups=[{id,shared,rec:txRec({...o,...(old?keepIm(old.id):{})})}],dels=[];
   if(shared){const l=await linkOps(id,acct);ups.push(...l.ups);dels.push(...l.dels)}
   if(flip){dels.push(old.id);const l=await linkId(old.id);if(ROWS.has(l))dels.push(l)}
   if(!old&&st.rp){const r={id:uuid(),t:o.t,cat:o.cat,kind:o.kind,day:o.d.slice(8),shared,paid:o.paid,r:shared?o.split.a/A:1,acct};ups.push(recRec(r,o.d.slice(0,7),A));if(shared)ups.push(...(await linkOps(r.id,acct)).ups)}
@@ -780,13 +785,13 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.id==='trsave'){const A=cents($('tam').value),x=st.tr;
   if(!A){toast('Escreve um valor, por exemplo 12,50');return}
   if(x.from===x.to){toast('Escolhe duas contas diferentes');return}
-  const d=$('tdt').value||x.d;act(async()=>{await commit([{id:x.id||uuid(),shared:false,rec:{type:'tx',by:ME,kind:'tr',t:'Transfer',amt:A,from:x.from,to:x.to,d}}]);close();render();toast('Transferência guardada')})}
+  const d=$('tdt').value||x.d;act(async()=>{await commit([{id:x.id||uuid(),shared:false,rec:{type:'tx',by:ME,kind:'tr',t:'Transfer',amt:A,from:x.from,to:x.to,d,...keepIm(x.id)}}]);close();render();toast('Transferência guardada')})}
  else if(b.id==='asave'){readAcc();const n=st.ed.n.trim();if(!n){toast('Dá um nome à conta');return}
   const e=st.ed,o=centsS(e.open),g=e.gt==='none'?0:cents(e.ga);if(o===null){toast('O saldo inicial deve ser um número, como 250 ou -250');return}
   if(e.t==='Debt'&&o>0){toast('Numa dívida, o saldo inicial leva sinal menos, por exemplo -250',4000);return}
   const zero=e.gt==='goal'&&/^0+([.,]0{0,2})?$/.test(e.ga.trim());if(e.gt!=='none'&&!g&&!zero){toast('Escreve o valor do plano');return}
   if(zero&&e.t!=='Debt'&&o>=0&&!(e.id&&bal(e.id)<0)){toast('O objetivo 0 é para dívidas. Põe o saldo inicial negativo, por exemplo -250',4000);return}
-  act(async()=>{await commit([{id:e.id||uuid(),shared:false,rec:{type:'acc',n,open:o,ty:e.t,gt:e.gt,ga:g}}]);close();render();toast('Conta guardada')})}
+  act(async()=>{await commit([{id:e.id||uuid(),shared:false,rec:{type:'acc',n,open:o,ty:e.t,gt:e.gt,ga:g,...keepIm(e.id)}}]);close();render();toast('Conta guardada')})}
  else if(b.id==='adel'){const id=st.ed.id;if(T.some(t=>onAcc(t,id))||R.some(r=>r.acct===id)){toast('Esta conta tem movimentos, por isso não pode ser apagada',3500);return}
   if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para apagar';return}act(async()=>{await undoable([],[id],'Conta apagada',()=>{close();render()})})}
  else if(b.dataset.more==='Recurring'){openRec()}
@@ -803,6 +808,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.id==='s-hide'){setHide(!st.hide);render();openSettings('seguranca')}
  else if(b.dataset.hide){setHide(!st.hide);const m=$('main'),y=m.scrollTop;render();m.scrollTop=y}
  else if(b.id==='s-rb'){$('rb-f').click()}
+ else if(b.id==='s-im')withImport(()=>$('im-f').click());
  else if(b.id==='rb-miss'||b.id==='rb-all'){act(()=>restoreRun(b.id==='rb-all'))}
  else if(b.id==='s-new'){location.reload()}
  else if(b.id==='s-sync'){b.textContent='A sincronizar…';sync().then(()=>{if(st.set==='sobre'&&$('syn-t'))openSettings('sobre')})}
@@ -818,7 +824,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.id==='save')saveTx();
 });
 document.addEventListener('input',e=>{if(e.target.id==='q'){st.q=e.target.value;const p=e.target.selectionStart;render();const i=$('q');i.focus();try{i.setSelectionRange(p,p)}catch(x){}return}if(e.target.id==='sa'||e.target.id==='sb')return splitInput(e.target);if(st.nw&&(e.target.id==='amt'||e.target.id==='ttl')){clearTimeout(drT);drT=setTimeout(draftKeep,600)}if(e.target.id==='ttl'){st.title=e.target.value;if(autoCat()){$('catbox').innerHTML=catBox();e.target.placeholder=CAT[st.cat][0]}return}if(e.target.id==='amt'){st.amt=e.target.value;const bx=$('splitbox');if(bx)bx.outerHTML=splitUI(cents(st.amt))}});
-document.addEventListener('change',e=>{if(e.target.id==='rb-f'){const f=e.target.files[0];e.target.value='';if(f&&KEYS)withXlsx(()=>restoreFile(f)).catch(x=>{console.error(x);toast('Não consegui abrir a cópia',3500)});return}if(e.target.id==='np-show'){['np-0','np-1','np-2'].forEach(i=>{$(i).type=e.target.checked?'text':'password'});return}if(e.target.dataset&&e.target.dataset.lk){const id=e.target.dataset.lk,v=e.target.value;if(v&&KEYS)act(()=>linkMany([id],v));return}if(e.target.id==='g-show'){['g-pp','g-pp2','g-ps','g-ps2'].forEach(i=>{if($(i))$(i).type=e.target.checked?'text':'password'});return}if(!KEYS)return;if(e.target.id==='hb'){st.hb=e.target.value;ls.set('hb',st.hb);render();return}if(e.target.id==='df'||e.target.id==='du'){st[e.target.id]=e.target.value;render();return}if(e.target.id==='evd'){const z=$('evz'),n=dDiff(st.ev.d,st.ev.de||st.ev.d),d=e.target.value;if(d){z.value=dAdd(d,n);readEv()}return}if(e.target.id==='evz'){readEv();return}if(e.target.id==='evr'){readEv();if(st.ev.rep==='none')st.ev.until='';evSheet();return}if(e.target.id==='pn-a'||e.target.id==='pn-b'){const k=e.target.id.slice(3),n=e.target.value.trim();if(!n)e.target.value=U[k];else act(async()=>{await savePeople({[k]:{n}});render();toast('Nome guardado')});return}if(e.target.id==='acct')st.acct=e.target.value;if(e.target.id==='cp')st.ce.p=e.target.value;if(e.target.id==='tf')st.tr.from=e.target.value;if(e.target.id==='tt')st.tr.to=e.target.value;if(e.target.id==='paid'){st.paid=e.target.value;st.amt=$('amt').value;sheet()}});
+document.addEventListener('change',e=>{if(e.target.id==='im-f'){const f=e.target.files[0];e.target.value='';if(f&&KEYS)withImport(()=>importFile(f));return}if(e.target.id==='rb-f'){const f=e.target.files[0];e.target.value='';if(f&&KEYS)withXlsx(()=>restoreFile(f)).catch(x=>{console.error(x);toast('Não consegui abrir a cópia',3500)});return}if(e.target.id==='np-show'){['np-0','np-1','np-2'].forEach(i=>{$(i).type=e.target.checked?'text':'password'});return}if(e.target.dataset&&e.target.dataset.lk){const id=e.target.dataset.lk,v=e.target.value;if(v&&KEYS)act(()=>linkMany([id],v));return}if(e.target.id==='g-show'){['g-pp','g-pp2','g-ps','g-ps2'].forEach(i=>{if($(i))$(i).type=e.target.checked?'text':'password'});return}if(!KEYS)return;if(e.target.id==='hb'){st.hb=e.target.value;ls.set('hb',st.hb);render();return}if(e.target.id==='df'||e.target.id==='du'){st[e.target.id]=e.target.value;render();return}if(e.target.id==='evd'){const z=$('evz'),n=dDiff(st.ev.d,st.ev.de||st.ev.d),d=e.target.value;if(d){z.value=dAdd(d,n);readEv()}return}if(e.target.id==='evz'){readEv();return}if(e.target.id==='evr'){readEv();if(st.ev.rep==='none')st.ev.until='';evSheet();return}if(e.target.id==='pn-a'||e.target.id==='pn-b'){const k=e.target.id.slice(3),n=e.target.value.trim();if(!n)e.target.value=U[k];else act(async()=>{await savePeople({[k]:{n}});render();toast('Nome guardado')});return}if(e.target.id==='acct')st.acct=e.target.value;if(e.target.id==='cp')st.ce.p=e.target.value;if(e.target.id==='tf')st.tr.from=e.target.value;if(e.target.id==='tt')st.tr.to=e.target.value;if(e.target.id==='paid'){st.paid=e.target.value;st.amt=$('amt').value;sheet()}});
 (function(){const v=window.visualViewport;if(!v)return;const fit=()=>{const e=$('sheet');e.style.height=v.height+'px';e.style.top=v.offsetTop+'px'};v.addEventListener('resize',fit);v.addEventListener('scroll',fit);fit()})();
 document.addEventListener('focusin',e=>{const t=e.target;if(t.closest&&t.closest('#sheet')&&/INPUT|SELECT/.test(t.tagName))setTimeout(()=>t.scrollIntoView({block:'center',behavior:'smooth'}),300)});
 // Swiping sideways on the calendar changes the month or the week.
