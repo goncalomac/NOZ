@@ -29,7 +29,7 @@ try{
  await exp(a,{t:'MesPassado',d:await val(a,"addM(TODAY.slice(0,7),-1)+'-10'"),acct:await val(a,'ACC[0].id')});await exp(a,{t:'Hoje',acct:await val(a,'ACC[0].id')});
  await a.click('[data-tab=txs]');const names=()=>a.$$eval('#main .row .t b',x=>x.map(e=>e.firstChild.textContent));eq('this month only',await names(),['Hoje']);await a.screenshot({path:S+'20-mov.png'});await a.click('[data-tm="-1"]');eq('month before',await names(),['MesPassado']);
  while(await a.$('[data-tm="1"]:not([disabled])'))await a.click('[data-tm="1"]');eq('can go to scheduled',(await names()).includes('Futuro')&&/agendado/.test(await a.textContent('#main')),true);
- await a.fill('#q','o');eq('search covers all months',(await names()).length,3);await a.fill('#q','');
+ eq('no search box until asked',await a.$('#q'),null);await a.click('[data-so]');eq('search is focused',await val(a,'document.activeElement.id'),'q');await a.fill('#q','o');eq('search covers all months',(await names()).length,3);await a.waitForTimeout(200);await a.screenshot({path:S+'28-lupa.png'});await a.click('[data-so]');eq('closing clears the search',[await a.$('#q'),await val(a,'st.q')],[null,'']);
  // 1. link an account
  await exp(r,{t:'Taxi',sh:1,amt:4000,paid:'b',split:{a:2000,b:2000}});await exp(r,{t:'Pizza',sh:1,amt:3000,paid:'b',split:{a:1500,b:1500}});await exp(r,{t:'Oferta',sh:1,amt:500,paid:'b',split:{a:250,b:250}});await a.waitForFunction(()=>toLink().length===3);
  const b0=await val(a,'bal(ACC[0].id)');await a.click('[data-tab=home]');await a.screenshot({path:S+'21-home.png'});await a.click('.hero [data-tolink]');await a.waitForTimeout(350);await a.screenshot({path:S+'22-link.png'});
