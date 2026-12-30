@@ -9,7 +9,7 @@ const tx=(p,l)=>p.evaluate(async l=>{for(const o of l)await commit([{id:uuid(),s
 const txt=(p,s)=>p.$$eval(s,x=>x.map(e=>e.textContent.replace(/\s+/g,' ').trim())),shot=async(p,n)=>{await p.waitForTimeout(320);await p.screenshot({path:S+n+'.png'})};
 const cat=p=>p.evaluate(()=>st.cat),type=async(p,t)=>{await p.fill('#ttl',t);return cat(p)};
 (async()=>{await L.pool.query('delete from items');const env=await L.start();
-try{const a=await L.phone(env,'ana');await login(a,'ana@example.com','test-ana');await unlock(a,PA);
+try{const a=await L.phone(env,'ana');await a.waitForSelector('#f-login');eq('name alone, half an email, or all of it',await val(a,"[' Ana ','ana@noz','ana@noz.test','ana@example.com'].map(fullMail)"),['ana@noz.test','ana@noz.test','ana@noz.test','ana@example.com']);await a.fill('#g-em','Ana');await a.fill('#g-pw','x');const rq=a.waitForRequest(/auth.v1.token/);await a.click('#f-login .save');eq('sent as the full email',(await rq).postDataJSON().email,'ana@noz.test');await a.waitForFunction(()=>/Nome ou palavra-passe errados/.test(document.querySelector('#gmsg').textContent));await a.waitForFunction(()=>!gbusy);await a.screenshot({path:S+'68-login.png'});await login(a,'ana@example.com','test-ana');await unlock(a,PA);
  await a.evaluate(async()=>{await savePeople({a:{n:'Ana'},b:{n:'Rui'}});await commit([{id:uuid(),rec:{type:'acc',n:'Banco',open:100000,ty:'Bank',gt:'none',ga:0}},{id:uuid(),rec:{type:'acc',n:'Carteira',open:5000,ty:'Cash',gt:'none',ga:0}}]);render()});
  eq('nothing spent: not a button',await a.$('[data-det]'),null);
  const last=await val(a,"addM(TODAY.slice(0,7),-1)+'-10'"),d1=await val(a,"TODAY.slice(0,7)+'-01'");

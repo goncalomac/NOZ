@@ -171,7 +171,9 @@ async function saveCat(key,o){await commit([{id:await fixedId('cat|'+key),shared
 /* ---------- sign in and unlock ---------- */
 function gate(h){$('app').hidden=true;$('fab').hidden=true;$('gate').hidden=false;$('gate').innerHTML=`<div class="brand" style="justify-content:center;margin:0 0 26px">${logo(44,11)}<b style="font-size:28px">NOZ</b></div>${h}`}
 const gmsg=(t,ok)=>{const e=$('gmsg');if(e){e.textContent=t;e.className='gmsg'+(ok?' mute':' neg')}};
-function gLogin(msg){gate(`<form id="f-login" class="card gf"><h2>Entrar</h2><label>Email<input id="g-em" type="email" autocomplete="username" autocapitalize="none" required></label><label>Palavra-passe<input id="g-pw" type="password" autocomplete="current-password" required></label><p id="gmsg" class="gmsg neg" role="alert"></p><button class="save">Entrar</button></form>`);if(msg)gmsg(msg)}
+// The name alone is enough: the rest of the email is always the same. A full email also works.
+const fullMail=x=>{x=x.trim().toLowerCase();return !x.includes('@')?x+'@noz.test':x.endsWith('@noz')?x+'.test':x};
+function gLogin(msg){gate(`<form id="f-login" class="card gf"><h2>Entrar</h2><label>Nome<input id="g-em" type="text" autocomplete="username" autocapitalize="none" autocorrect="off" spellcheck="false" required></label><label>Palavra-passe<input id="g-pw" type="password" autocomplete="current-password" required></label><p id="gmsg" class="gmsg neg" role="alert"></p><button class="save">Entrar</button></form>`);if(msg)gmsg(msg)}
 function gWait(t){gate(`<p class="mute" style="text-align:center">${t}</p>`)}
 function gRetry(t){gate(`<div class="card gf"><p id="gmsg" class="gmsg neg" role="alert"></p><button class="save" id="g-retry">Tentar outra vez</button><button class="del" id="g-out">Terminar sessão</button></div>`);gmsg(t)}
 let need=null;
@@ -248,8 +250,8 @@ async function changePass(){const m=(t,ok)=>{const e=$('pmsg');if(e){e.textConte
  catch(e){if(e===RELOCK){close();return relock()}m(isOff(e)?'Precisas de internet para mudar a frase. Nada foi mudado neste telemóvel.':nice(e))}}
 let gbusy=false;
 document.addEventListener('submit',async e=>{e.preventDefault();if(gbusy)return;gbusy=true;const b=e.target.querySelector('.save');b.disabled=true;
- try{if(e.target.id==='f-login'){gmsg('A entrar…',1);const{error}=await sb.auth.signInWithPassword({email:$('g-em').value.trim().toLowerCase(),password:$('g-pw').value});
-   if(error)gmsg(error.code==='invalid_credentials'||/invalid login/i.test(error.message)?'Email ou palavra-passe errados.':nice(error));else await afterLogin()}
+ try{if(e.target.id==='f-login'){gmsg('A entrar…',1);const{error}=await sb.auth.signInWithPassword({email:fullMail($('g-em').value),password:$('g-pw').value});
+   if(error)gmsg(error.code==='invalid_credentials'||/invalid login/i.test(error.message)?'Nome ou palavra-passe errados.':nice(error));else await afterLogin()}
   else if(e.target.id==='f-unlock')await doUnlock();else if(e.target.id==='f-pass'){busy=true;try{await changePass()}finally{busy=false}}else if(e.target.id==='f-rest')await restoreOpen()}
  catch(x){console.error(x);gmsg(nice(x))}finally{gbusy=false;b.disabled=false}});
 document.addEventListener('visibilitychange',()=>{if(document.visibilityState==='visible')sync();else draftKeep()});
@@ -538,7 +540,7 @@ function detSheet(){const d=st.det;if(d.k&&!CAT[d.k])d.k=null;const{l,n,cats,tot
  $('sheet').innerHTML=`<div id="det">${h}</div>`}
 // Goes one step in; Back returns to where the list was.
 function deeper(show){const y=$('sheet').scrollTop;subPage(()=>{detSheet();$('sheet').scrollTop=y});show();$('sheet').scrollTop=0}
-const VER='1.12',VDAY='30 de dezembro de 2026';
+const VER='1.13',VDAY='30 de dezembro de 2026';
 const setRow=(k,t,d,x='')=>`<button class="acc" style="width:100%;text-align:left" data-set="${k}"><span><b>${t}</b><div class="sm mute">${d}</div></span><span class="mute">${x||'›'}</span></button>`;
 const ago=t=>{if(!t)return'Ainda não';const m=Math.floor((Date.now()-t)/60000),d=new Date(t),h=pad(d.getHours())+':'+pad(d.getMinutes()),k=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());return m<1?'Agora mesmo':m<60?`Há ${m} minuto${m===1?'':'s'}`:k===today()?'Hoje às '+h:fmtD(k)+' às '+h};
 const SETS={
