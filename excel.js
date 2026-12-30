@@ -121,8 +121,8 @@ async function makeBook(){const B=book(),e=c=>Math.round(c)/100,TX="'Movimentos'
  // Fixos e calendário
  const sheetR={name:'Movimentos fixos',tab:GREY,freeze:4,cols:[28,12,20,12,14,16,14,22],rows:[...title('Movimentos fixos','Repetem-se todos os meses, depois de confirmares na app.'),head(['Descrição','Tipo','Categoria','Dia','Valor','A minha parte','Pago por','A minha conta'],[4,5]),
   ...(R.length?R.map(r=>[c(r.t,'x'),c(r.kind==='inc'?'Receita':'Despesa','x'),c(CAT[r.cat][0],'x'),c(+r.day,{bb:RULE,h:'left',i:1}),c(e(r.amt),'m'),c(e(r.shared?Math.round(r.amt*r.r):r.amt),'m'),c(r.shared?who(r.paid):'','x'),c(nm(r.acct),'x')]):[[c('Ainda não há movimentos fixos','s')]])]};
- const sheetE={name:'Calendário',tab:GREY,freeze:4,cols:[13,10,10,30,14,18,13,36],rows:[...title('Calendário','Todos os eventos, do mais recente para o mais antigo.'),head(['Data','Início','Fim','Evento','De quem','Repete','Até','Nota']),
-  ...(EV.length?EV.slice().sort((a,b)=>b.d.localeCompare(a.d)||b.time.localeCompare(a.time)).map(v=>[c(serial(v.d),'d'),c(v.time||'Todo o dia','x'),c(v.end,'x'),c(v.t,'x'),c(v.who==='ab'?'Os dois':who(v.who),'x'),c(v.rep==='none'?'':REP[v.rep],'x'),v.until?c(serial(v.until),'d'):c('','x'),c(v.note,'x')]):[[c('Ainda não há eventos','s')]])]};
+ const sheetE={name:'Calendário',tab:GREY,freeze:4,cols:[13,13,12,10,30,14,20,13,36],rows:[...title('Calendário','Todos os eventos, do mais recente para o mais antigo.'),head(['Data','Último dia','Início','Fim','Evento','De quem','Repete','Repete até','Nota']),
+  ...(EV.length?EV.slice().sort((a,b)=>b.d.localeCompare(a.d)||b.time.localeCompare(a.time)).map(v=>[c(serial(v.d),'d'),c(serial(v.de||v.d),'d'),c(v.time||'Todo o dia','x'),c(v.end,'x'),c(v.t,'x'),c(v.who==='ab'?'Os dois':who(v.who),'x'),c(v.rep==='none'?'':REP[v.rep],'x'),v.until?c(serial(v.until),'d'):c('','x'),c(v.note,'x')]):[[c('Ainda não há eventos','s')]])]};
 
  // Resumo
  const lab={c:GREY,bg:PALE,h:'left',i:1},val={b:1,sz:16,bg:PALE,f:EURF,h:'left',i:1},mc=tot(cur,'inc'),me=tot(cur,'exp'),bt=sum(ACC.map(a=>bal(a.id))),two=(l,r,s)=>[null,l,c('',s),c('',s),null,r,c('',s),c('',s)];
