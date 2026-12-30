@@ -158,7 +158,7 @@ function rebuild(){const all=[...ROWS.values()].sort((x,y)=>String(x.created_at)
   else{o.cat=catOf(c.cat,c.kind);if(r.shared){o.shared=1;o.paid=p(c.paid);o.split=mine?{a:c.split.a,b:c.split.b}:{a:c.split.b,b:c.split.a};o.fund={a:LINK[r.id]||null,b:null}}else o.acct=has(c.acct)}
   return o});
  R=of('rec').map(r=>{const c=r.rec,mine=c.by===ME;return{id:r.id,t:clean(c.t),cat:catOf(c.cat,c.kind),kind:c.kind,amt:c.amt,day:c.day,last:c.last,shared:r.shared?1:0,paid:r.shared?(mine?c.paid:other(c.paid)):'a',r:r.shared&&!mine?1-c.r:c.r,acct:r.shared?LINK[r.id]||null:has(c.acct)}});
- EV=of('ev').filter(r=>okDate(r.rec.d)).map(r=>{const c=r.rec;return{id:r.id,t:clean(c.t),d:c.d,time:clean(c.time),end:clean(c.end),note:clean(c.note),rep:REP[c.rep]?c.rep:'none',until:okDate(c.until)?c.until:'',de:okDate(c.de)&&c.de>c.d?c.de:'',n:okDate(c.de)&&c.de>c.d?Math.min(dDiff(c.d,c.de),366):0,c:/^#[0-9a-f]{6}$/i.test(c.c||'')?c.c:'',sh:r.shared?1:0,o:c.by===ME?'a':'b',who:c.who==='a'||c.who==='b'?(c.by===ME?c.who:other(c.who)):'ab'}})}
+ EV=of('ev').filter(r=>okDate(r.rec.d)).map(r=>{const c=r.rec;return{id:r.id,t:clean(c.t),d:c.d,time:clean(c.time),end:clean(c.end),note:clean(c.note),rep:REP[c.rep]?c.rep:'none',until:okDate(c.until)?c.until:'',de:okDate(c.de)&&c.de>c.d?c.de:'',n:okDate(c.de)&&c.de>c.d?Math.min(dDiff(c.d,c.de),366):0,ex:Array.isArray(c.ex)?c.ex.filter(okDate):[],c:/^#[0-9a-f]{6}$/i.test(c.c||'')?c.c:'',sh:r.shared?1:0,o:c.by===ME?'a':'b',who:c.who==='a'||c.who==='b'?(c.by===ME?c.who:other(c.who)):'ab'}})}
 let myName='';
 const uuid=()=>crypto.randomUUID();
 // My own account for a shared entry is a separate private record: my partner's phone never receives it.
@@ -366,9 +366,11 @@ function txs(){st.cf=st.cf.filter(k=>CAT[k]&&!CAT[k][4]);st.cfs=st.cfs.filter(k=
  let d='',h='';l.forEach(t=>{if(t.d!==d){d=t.d;h+=`<div class="day">${fmtD(d)}</div>`}h+=txRow(t)});
  return switcher()+lockNote()+tabs+ab+progBar(ACC.find(a=>a.id===st.af))+`<div class="hrow"><h2 style="font-size:24px;flex:1">Movimentos</h2><button class="filt ${st.so?'on':''}" data-so="1" aria-label="${st.so?'Fechar pesquisa':'Procurar'}" aria-expanded="${!!st.so}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5L21 21"/></svg></button><button class="filt ${cf.length?'on':''}" data-filt="1" aria-label="Filtrar" aria-expanded="${!!st.fo}"><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 5h18l-7 8v6l-4-2v-4z"/></svg>${on?'<i></i>':''}</button></div>${st.so?`<input id="q" class="srch" type="search" enterkeyhint="search" placeholder="Procurar título, categoria ou valor" value="${st.q.replace(/"/g,'&quot;')}" aria-label="Procurar movimentos">`:''}${panel}${nav}${totals}`+(h?h+more:"")+(h?'':`<p class="mute" style="margin-top:12px">${on||every||st.af!=='all'?'Nada encontrado.':T.length?'Nada neste mês.':'Ainda não há nada. Toca em + para adicionar o primeiro movimento.'}</p>`)}
 const PCOLS=['#3347E0','#E8873A','#2E9E78','#C250A5','#D4574B','#D9A62E','#2E9BC9','#8A5CD6'];
-const REP={none:'Não se repete',daily:'Todos os dias',weekly:'Todas as semanas',monthly:'Todos os meses',yearly:'Todos os anos'};
-const occ=(e,d)=>{if(e.d===d)return true;const r=e.rep||'none';if(r==='none'||d<e.d||(e.until&&d>e.until))return false;const n=Math.round((Date.parse(d)-Date.parse(e.d))/864e5);
- return r==='daily'||(r==='weekly'&&n%7===0)||(r==='monthly'&&d.slice(8)===e.d.slice(8))||(r==='yearly'&&d.slice(5)===e.d.slice(5))};
+const weekend=d=>[0,6].includes(new Date(d+'T12:00').getDay());
+const REP={none:'Não se repete',daily:'Todos os dias',weekdays:'De segunda a sexta',weekly:'Todas as semanas',monthly:'Todos os meses',yearly:'Todos os anos'};
+// ex: days taken out of a repeated event.
+const occ=(e,d)=>{const r=e.rep||'none';if(e.ex&&e.ex.includes(d))return false;if(r==='weekdays'&&weekend(d))return false;if(e.d===d)return true;if(r==='none'||d<e.d||(e.until&&d>e.until))return false;const n=Math.round((Date.parse(d)-Date.parse(e.d))/864e5);
+ return r==='daily'||r==='weekdays'||(r==='weekly'&&n%7===0)||(r==='monthly'&&d.slice(8)===e.d.slice(8))||(r==='yearly'&&d.slice(5)===e.d.slice(5))};
 // The day an event began, if it covers day d. Events can last several days.
 const occStart=(e,d)=>{for(let i=0;i<=e.n;i++){const x=i?dAdd(d,-i):d;if(x<e.d)return null;if(occ(e,x))return x}return null};
 const evSpace=e=>st.space==='together'||e.who.includes(st.space==='me'?'a':'b');
@@ -379,7 +381,7 @@ const evTint=e=>{const c=evCol(e);return`background:var(--line);background:color
 const evRow=(e,d)=>{const busy=evBusy(e),s=e.n?occStart(e,d)||e.d:d,z=e.n?dAdd(s,e.n):d,range=e.n?fmtD(s)+' a '+fmtD(z):'',meta=[range,busy?'':e.rep!=='none'?'↻ '+REP[e.rep]:'',busy?'':e.note||''].filter(Boolean).join(', '),
  big=t=>`<b>${t}</b>`,all=t=>`<b style="font-size:15px">${t}</b>`,tm=!e.time?all('Todo o dia'):!e.n?big(e.time)+(e.end?`<small>até ${e.end}</small>`:''):d===s?big(e.time):d===z&&e.end?'<small>até</small>'+big(e.end):all('Todo o dia'),
  inner=`<span class="tm${busy?' neg':''}">${tm}</span><i class="bar" style="background:${evCol(e)}"></i><span class="tt"><b>${busy?'Ocupado':e.t}<span class="tag">${e.who==='ab'?'os dois':U[e.who]}</span></b>${meta?`<span class="sm mute">${meta}</span>`:''}</span>`;
- return busy?`<div class="evr">${inner}</div>`:`<button class="evr" data-edev="${e.id}" aria-label="Editar ${e.t}">${inner}</button>`};
+ return busy?`<div class="evr">${inner}</div>`:`<button class="evr" data-edev="${e.id}" data-ed="${s}" aria-label="Editar ${e.t}">${inner}</button>`};
 // Red is kept for "only one person" in Juntos, so it is not offered here.
 const EVCOL=PCOLS.filter(c=>c!==SOLO);
 function addEv(d,time){const h=time?+time.slice(0,2):0;st.ev={id:null,t:'',d:d||st.cal.d,de:'',c:'',time:time||'',note:'',rep:'none',until:'',end:time&&h<23?pad(h+1)+':00':'',who:{me:'a',partner:'b',together:'ab'}[st.space]};evSheet();showSheet()}
@@ -389,13 +391,25 @@ function evSheet(){const e=st.ev,q=x=>(x||'').replace(/"/g,'&quot;'),rp=e.rep!==
  <div class="f evd"><span>Acaba</span><input id="evz" type="date" value="${e.de||e.d}" aria-label="Dia em que acaba"><input id="evk" type="time" value="${e.end||''}" aria-label="Hora de fim"></div>
  <div class="sm mute" style="margin:-2px 0 4px">Sem horas, conta como todo o dia.</div>
  <div class="f"><span>Repetir</span><select id="evr">${op(REP,e.rep)}</select></div>
- ${rp?`<div class="f"><span>Repetir até</span><input id="evu" type="date" value="${e.until}"></div><div class="sm mute" style="margin:-2px 0 4px">Deixa vazio para repetir sempre. As alterações aplicam-se a todas as repetições.</div>`:''}
+ ${rp?`<div class="f"><span>Repetir até</span><input id="evu" type="date" value="${e.until}"></div><div class="sm mute" style="margin:-2px 0 4px">${e.rep==='weekdays'?'Não aparece ao sábado nem ao domingo. ':''}Deixa vazio para repetir sempre. As alterações aplicam-se a todas as repetições.</div>`:''}
  <div class="f"><span>Nota</span><input id="evn" maxlength="60" placeholder="Opcional" value="${q(e.note)}"></div>
  <div class="sm mute" style="margin:12px 0 6px">De quem é o evento</div><div class="seg" style="margin-bottom:6px">${[['a',U.a],['b',U.b],['ab','Os dois']].map(([k,n])=>`<button data-evw="${k}" class="${e.who===k?'on':''}">${n}</button>`).join('')}</div>
  <div class="sm mute">${e.who==='ab'?'Aparece nas três abas.':'Em Juntos só aparece a hora e “ocupado”. Os detalhes ficam na aba de '+U[e.who]+'.'}</div>
  <div class="sm mute" style="margin:14px 0 6px">Cor</div><div class="evcs">${['',...EVCOL].map(c=>`<button class="${e.c===c?'on':''}" style="background:${c||def}" data-evc="${c||'auto'}" aria-pressed="${e.c===c}" aria-label="${c?'Cor '+c:'Cor habitual'}">${c?'':'A'}</button>`).join('')}</div>
  <div class="sm mute" style="margin-top:6px">${e.who==='ab'?'A é a cor habitual.':'A é a cor de '+U[e.who]+'. Em Juntos fica sempre a vermelho.'}</div>
- <button class="save" id="evsave">${e.id?'Guardar alterações':'Guardar evento'}</button>${e.id?`<button class="del" data-evdel="${e.id}">${rp?'Apagar todas as repetições':'Apagar evento'}</button>`:''}`}
+ <button class="save" id="evsave">${e.id?'Guardar alterações':'Guardar evento'}</button>${e.id?EV.some(x=>x.id===e.id&&x.rep!=='none')?'<button class="del" data-evask="1">Apagar…</button>':`<button class="del" data-evdel="${e.id}">Apagar evento</button>`:''}`}
+const evRec=(e,o)=>({type:'ev',by:ME,who:e.who,t:e.t.trim(),d:e.d,time:e.time,end:e.end,note:e.note.trim(),rep:e.rep,until:e.until,de:e.de,c:e.c,ex:e.ex||[],...o});
+// The day being deleted: the one that was tapped or, coming from elsewhere, the next one.
+function evAt(e){if(st.ev.at&&occ(e,st.ev.at))return st.ev.at;for(let i=0,d=e.d>TODAY?e.d:TODAY;i<=366;i++,d=dAdd(d,1))if(occ(e,d))return d;return null}
+// Taking out what follows never touches what already happened.
+const evCut=at=>at&&at>TODAY?at:TODAY;
+const evLeft=e=>{if(!e.until)return true;for(let d=e.d;d<=e.until;d=dAdd(d,1))if(occ(e,d))return true;return false};
+function evDel(){const e=EV.find(x=>x.id===st.ev.id);if(!e)return;const at=evAt(e),cut=evCut(at),more=!e.until||e.until>=cut,day=d=>new Date(d+'T12:00').toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'}),op=(k,t,x)=>`<button class="acc" style="width:100%;text-align:left" data-evd="${k}"><span><b>${t}</b><div class="sm mute">${x}</div></span><span class="mute">›</span></button>`;
+ $('sheet').innerHTML=`<button class="mute" id="s-back" style="margin-bottom:6px">‹ Voltar</button><h2 style="font-size:22px">Apagar “${e.t}”</h2><p class="sm mute" style="margin:2px 0 12px">Repete-se: ${REP[e.rep].toLowerCase()}.</p><div class="card">${at?op('one','Só este dia',cap(day(at))+'. Os outros ficam.'):''}${more?op('next',at&&at>=TODAY?'Este e todos os seguintes':'Todos a partir de hoje',(at===TODAY||!at||at<TODAY?'De hoje':'De '+fmtD(at))+' em diante. Os anteriores ficam registados.'):''}${op('all','Todos','Também os que já passaram.')}</div>`}
+function evDelRun(k){const e=EV.find(x=>x.id===st.ev.id);if(!e)return;const at=evAt(e),n=k==='one'?{...e,ex:[...new Set([...e.ex,at])].sort()}:k==='next'?{...e,until:dAdd(evCut(at),-1)}:null;
+ if(n&&n.until&&n.ex)n.ex=n.ex.filter(d=>d<=n.until||d===n.d);
+ const keep=n&&!(n.until&&n.until<n.d)&&evLeft(n);
+ act(()=>undoable(keep?[{id:e.id,shared:!!e.sh,rec:evRec(n)}]:[],keep?[]:[e.id],k==='one'?'Evento apagado nesse dia':k==='next'?'Apagados os seguintes':'Evento apagado',()=>{close();render()}))}
 function readEv(){const e=st.ev;e.t=$('evt').value;e.d=$('evd').value||e.d;e.de=$('evz').value;if(e.de===e.d)e.de='';e.time=$('evh').value;e.end=$('evk').value;e.note=$('evn').value;e.rep=$('evr').value;e.until=$('evu')?$('evu').value:e.until}
 function nextEv(skip){const out=[];for(let i=0;i<=90&&out.length<5;i++){const d=dAdd(TODAY,i);if(d===skip)continue;
   evFor(d).filter(e=>!i||!e.n||occStart(e,d)===d).forEach(e=>{if(out.length<5)out.push(`<div class="day" style="margin:12px 0 0">${i===0?'Hoje':i===1?'Amanhã':cap(new Date(d+'T12:00').toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'}))}</div>${evRow(e,d)}`)})}
@@ -404,10 +418,10 @@ const monday=d=>dAdd(d,-((new Date(d+'T12:00').getDay()+6)%7)),WD=['Seg','Ter','
 function calGo(d,dir){st.cal.d=d;st.cal.m=d.slice(0,7);st.slide=dir||0;render();st.slide=0}
 function calMove(n){if(st.cv==='w')return calGo(dAdd(st.cal.d,7*n),n);const k=addM(st.cal.m,n);calGo(k===TODAY.slice(0,7)?TODAY:k+'-01',n)}
 // Events of seven days as bars: which columns each one covers and on which line it fits.
-function segs(days,pick){const L=[];EV.filter(e=>evSpace(e)&&pick(e)).forEach(e=>days.forEach((d,i)=>{const s=occStart(e,d);if(s&&(!i||s===d))L.push({e,a:i,z:Math.min(6,i+e.n-dDiff(s,d)),more:i+e.n-dDiff(s,d)>6,cont:s!==d})}));
+function segs(days,pick){const L=[];EV.filter(e=>evSpace(e)&&pick(e)).forEach(e=>days.forEach((d,i)=>{const s=occStart(e,d);if(s&&(!i||s===d))L.push({e,s,a:i,z:Math.min(6,i+e.n-dDiff(s,d)),more:i+e.n-dDiff(s,d)>6,cont:s!==d})}));
  L.sort((x,y)=>(y.e.n>0)-(x.e.n>0)||x.a-y.a||y.z-x.z||(x.e.time||'').localeCompare(y.e.time||''));const used=[];
  L.forEach(x=>{let k=0;while(used[k]&&used[k].slice(x.a,x.z+1).some(Boolean))k++;used[k]=used[k]||Array(7).fill(0);for(let i=x.a;i<=x.z;i++)used[k][i]=1;x.k=k});return L}
-const segBar=(x,tap,txt)=>{const t=`class="evb${x.cont?' ct':''}${x.more?' mo':''}" style="grid-column:${x.a+1}/${x.z+2};grid-row:${x.k+1};${evTint(x.e)}${txt.dim?';opacity:.45':''}"`;return tap?`<button ${t} ${evBusy(x.e)?`data-busy="${x.e.who}"`:`data-edev="${x.e.id}"`}>${txt.t}</button>`:`<span ${t}>${txt.t}</span>`};
+const segBar=(x,tap,txt)=>{const t=`class="evb${x.cont?' ct':''}${x.more?' mo':''}" style="grid-column:${x.a+1}/${x.z+2};grid-row:${x.k+1};${evTint(x.e)}${txt.dim?';opacity:.45':''}"`;return tap?`<button ${t} ${evBusy(x.e)?`data-busy="${x.e.who}"`:`data-edev="${x.e.id}" data-ed="${x.s}"`}>${txt.t}</button>`:`<span ${t}>${txt.t}</span>`};
 function monthView(){const M=st.cal.m,sd=st.cal.d;let g=`<div class="mh">${WD.map(x=>`<span>${x}</span>`).join('')}</div>`;
  for(let w=monday(M+'-01');w.slice(0,7)<=M;w=dAdd(w,7)){const days=WD.map((_,i)=>dAdd(w,i)),L=segs(days,()=>true),hid=Array(7).fill(0);L.filter(x=>x.k>2).forEach(x=>{for(let i=x.a;i<=x.z;i++)hid[i]++});
   const top=Math.min(3,Math.max(0,...L.map(x=>x.k+1))),plus=hid.some(Boolean),n=days.map((d,i)=>L.filter(x=>x.a<=i&&x.z>=i).length);
@@ -423,7 +437,7 @@ function weekView(){const days=WD.map((_,i)=>dAdd(monday(st.cal.d),i)),timed=e=>
  const h0=Math.min(7,...all.map(x=>Math.floor(x.a/60))),h1=Math.min(24,Math.max(22,...all.map(x=>Math.ceil(x.z/60)))),y=m=>(m/60-h0)*HH,now=new Date(),nm=now.getHours()*60+now.getMinutes();
  return`<div class="card wv"><div class="wg wh"><span></span>${days.map((d,i)=>`<button class="${d===TODAY?'td':''}" data-wd="${d}" aria-label="Ver ${fmtD(d)}">${WD[i]}<b>${+d.slice(8)}</b></button>`).join('')}</div>
  ${lanes?`<div class="wb" style="grid-template-rows:repeat(${lanes},20px)">${band.map(x=>segBar(x,true,{t:evBusy(x.e)?U[x.e.who]:x.e.t})).join('')}</div>`:''}
- <div class="wt" style="height:${(h1-h0)*HH}px">${Array.from({length:h1-h0},(_,i)=>`<i style="top:${i*HH}px"><span>${h0+i}h</span></i>`).join('')}<div class="wc">${days.map((d,i)=>`<div><button class="slot" data-slot="${d}" data-h0="${h0}" aria-label="Novo evento a ${fmtD(d)}"></button>${by[i].map(x=>`<button class="wev" ${evBusy(x.e)?`data-busy="${x.e.who}"`:`data-edev="${x.e.id}"`} aria-label="${evBusy(x.e)?U[x.e.who]+', ocupado':x.e.t}, ${x.e.time}" style="top:${y(x.a)}px;height:${y(x.z)-y(x.a)-2}px;left:${x.c/x.of*100}%;width:calc(${100/x.of}% - 2px);${evTint(x.e)}">${x.of>2?'':evBusy(x.e)?U[x.e.who]:x.e.t}</button>`).join('')}${d===TODAY&&nm>=h0*60&&nm<h1*60?`<u style="top:${y(nm)}px"></u>`:''}</div>`).join('')}</div></div></div>
+ <div class="wt" style="height:${(h1-h0)*HH}px">${Array.from({length:h1-h0},(_,i)=>`<i style="top:${i*HH}px"><span>${h0+i}h</span></i>`).join('')}<div class="wc">${days.map((d,i)=>`<div><button class="slot" data-slot="${d}" data-h0="${h0}" aria-label="Novo evento a ${fmtD(d)}"></button>${by[i].map(x=>`<button class="wev" ${evBusy(x.e)?`data-busy="${x.e.who}"`:`data-edev="${x.e.id}" data-ed="${d}"`} aria-label="${evBusy(x.e)?U[x.e.who]+', ocupado':x.e.t}, ${x.e.time}" style="top:${y(x.a)}px;height:${y(x.z)-y(x.a)-2}px;left:${x.c/x.of*100}%;width:calc(${100/x.of}% - 2px);${evTint(x.e)}">${x.of>2?'':evBusy(x.e)?U[x.e.who]:x.e.t}</button>`).join('')}${d===TODAY&&nm>=h0*60&&nm<h1*60?`<u style="top:${y(nm)}px"></u>`:''}</div>`).join('')}</div></div></div>
  <div class="sm mute" style="margin:8px 2px 0">${st.space==='together'?`<i style="font-style:normal;color:${SOLO}">●</i> Uma pessoa ocupada. `:''}Toca numa hora vazia para marcar.</div>`}
 function cal(){const w=st.cv==='w',a=monday(st.cal.d),z=dAdd(a,6),mn=(d,o)=>new Date(d+'T12:00').toLocaleDateString('pt-PT',o),yr=z.slice(0,4)===TODAY.slice(0,4)?'':' de '+z.slice(0,4),
  title=w?(a.slice(0,7)===z.slice(0,7)?+a.slice(8)+' a '+fmtD(z):mn(a,{day:'numeric',month:'short'}).replace('.','')+' a '+mn(z,{day:'numeric',month:'short'}).replace('.',''))+yr:cap(mn(st.cal.m+'-01',{month:'long',year:'numeric'})),here=w?a===monday(TODAY):st.cal.d===TODAY;
@@ -540,7 +554,7 @@ function detSheet(){const d=st.det;if(d.k&&!CAT[d.k])d.k=null;const{l,n,cats,tot
  $('sheet').innerHTML=`<div id="det">${h}</div>`}
 // Goes one step in; Back returns to where the list was.
 function deeper(show){const y=$('sheet').scrollTop;subPage(()=>{detSheet();$('sheet').scrollTop=y});show();$('sheet').scrollTop=0}
-const VER='1.13',VDAY='30 de dezembro de 2026';
+const VER='1.14',VDAY='30 de dezembro de 2026';
 const setRow=(k,t,d,x='')=>`<button class="acc" style="width:100%;text-align:left" data-set="${k}"><span><b>${t}</b><div class="sm mute">${d}</div></span><span class="mute">${x||'›'}</span></button>`;
 const ago=t=>{if(!t)return'Ainda não';const m=Math.floor((Date.now()-t)/60000),d=new Date(t),h=pad(d.getHours())+':'+pad(d.getMinutes()),k=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());return m<1?'Agora mesmo':m<60?`Há ${m} minuto${m===1?'':'s'}`:k===today()?'Hoje às '+h:fmtD(k)+' às '+h};
 const SETS={
@@ -696,15 +710,19 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.dataset.sp){st.space=b.dataset.sp;st.af='all';st.cf=[];st.cfs=[];st.gc=null;st.gs=null;render()}
  else if(b.dataset.cs){st.cs=st.cs?0:1;render()}
  else if(b.dataset.addev){addEv()}
- else if(b.dataset.edev){const e=EV.find(x=>x.id===b.dataset.edev);if(!e)return;st.ev={...e};evSheet();showSheet()}
+ else if(b.dataset.edev){const e=EV.find(x=>x.id===b.dataset.edev);if(!e)return;st.ev={...e,at:b.dataset.ed};evSheet();showSheet()}
  else if(b.dataset.evw){readEv();st.ev.who=b.dataset.evw;evSheet()}
  else if(b.id==='evsave'){readEv();const e=st.ev;if(!e.t.trim()){toast('Dá um título ao evento');return}
   if(e.de&&e.de<e.d){toast('O dia em que acaba é antes do dia em que começa');return}
-  if(e.de&&e.rep!=='none'&&dDiff(e.d,e.de)>={daily:1,weekly:7,monthly:28,yearly:365}[e.rep]){toast('Este evento repetia-se antes de acabar. Muda a repetição ou os dias.',3500);return}
+  if(e.de&&e.rep!=='none'&&dDiff(e.d,e.de)>={daily:1,weekdays:1,weekly:7,monthly:28,yearly:365}[e.rep]){toast('Este evento repetia-se antes de acabar. Muda a repetição ou os dias.',3500);return}
   if(e.end&&!e.time){toast('Escolhe primeiro a hora de início');return}if(e.end&&!e.de&&e.end<=e.time){toast('A hora de fim tem de ser depois do início');return}
-  act(async()=>{const o=EV.find(x=>x.id===e.id),flip=o&&!o.sh,id=o&&!flip?o.id:uuid();
-   await commit([{id,shared:true,rec:{type:'ev',by:ME,who:e.who,t:e.t.trim(),d:e.d,time:e.time,end:e.end,note:e.note.trim(),rep:e.rep,until:e.until,de:e.de,c:e.c}}],flip?[o.id]:[]);
+  const old=EV.find(x=>x.id===e.id);e.ex=e.rep==='none'?[]:(e.ex||[]).filter(d=>d!==e.d||(old&&old.d===d));
+  if(e.rep==='weekdays'&&weekend(e.d)){const d=dAdd(monday(e.d),7),n=dDiff(e.d,d);e.d=d;if(e.de)e.de=dAdd(e.de,n)}
+  act(async()=>{const o=old,flip=o&&!o.sh,id=o&&!flip?o.id:uuid();
+   await commit([{id,shared:true,rec:evRec(e)}],flip?[o.id]:[]);
    st.cal.d=e.d;st.cal.m=e.d.slice(0,7);close();render();toast(e.id?'Evento guardado':'Evento adicionado')})}
+ else if(b.dataset.evask){readEv();subPage(()=>evSheet());evDel();$('sheet').scrollTop=0}
+ else if(b.dataset.evd)evDelRun(b.dataset.evd);
  else if(b.dataset.evdel){if(b.dataset.armed){act(async()=>{await undoable([],[b.dataset.evdel],'Evento apagado',()=>{close();render()})})}else{b.dataset.armed='1';const lb=b.textContent;b.textContent='Toca outra vez para apagar';setTimeout(()=>{if(b.isConnected){delete b.dataset.armed;b.textContent=lb}},3000)}}
  else if(b.dataset.gk){const a=$('main').scrollTop;st.gk=b.dataset.gk;st.gc=st.gs=null;render();$('main').scrollTop=a}
  else if(b.dataset.gr){const a=$('main').scrollTop,w=window.scrollY;st.gr=+b.dataset.gr;render();$('main').scrollTop=a;window.scrollTo(0,w)}
