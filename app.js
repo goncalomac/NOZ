@@ -538,7 +538,7 @@ function detSheet(){const d=st.det;if(d.k&&!CAT[d.k])d.k=null;const{l,n,cats,tot
  $('sheet').innerHTML=`<div id="det">${h}</div>`}
 // Goes one step in; Back returns to where the list was.
 function deeper(show){const y=$('sheet').scrollTop;subPage(()=>{detSheet();$('sheet').scrollTop=y});show();$('sheet').scrollTop=0}
-const VER='1.11',VDAY='30 de dezembro de 2026';
+const VER='1.12',VDAY='30 de dezembro de 2026';
 const setRow=(k,t,d,x='')=>`<button class="acc" style="width:100%;text-align:left" data-set="${k}"><span><b>${t}</b><div class="sm mute">${d}</div></span><span class="mute">${x||'›'}</span></button>`;
 const ago=t=>{if(!t)return'Ainda não';const m=Math.floor((Date.now()-t)/60000),d=new Date(t),h=pad(d.getHours())+':'+pad(d.getMinutes()),k=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());return m<1?'Agora mesmo':m<60?`Há ${m} minuto${m===1?'':'s'}`:k===today()?'Hoje às '+h:fmtD(k)+' às '+h};
 const SETS={
@@ -648,7 +648,7 @@ const WORDS={food:'continente|pingo doce|lidl|aldi|auchan|mercadona|intermarche|
 const norm=x=>String(x).toLowerCase().normalize('NFD').replace(/[\u0300-\u036f]/g,'').replace(/[^a-z0-9]+/g,' ').trim();
 function guess(title,kind){const n=norm(title);if(n.length<3)return null;const fits=k=>CAT[k]&&CAT[k][3]===kind,long=n.split(' ').filter(w=>w.length>3),hit={1:[],2:[],3:[]};
  T.forEach(t=>{if(t.kind!==kind||!fits(t.cat))return;const m=norm(t.t);if(!m)return;const p=m===n?3:(' '+m).includes(' '+n)||(m.length>2&&n.startsWith(m+' '))?2:long.some(w=>(' '+m+' ').includes(' '+w+' '))?1:0;if(p)hit[p].push(t)});
- const best=l=>l.reduce((a,b)=>b.d>a.d||(b.d===a.d&&b.at>a.at)?b:a).cat; // the last choice wins
+ const best=l=>{const c={};l.sort((a,b)=>b.d.localeCompare(a.d)||b.at.localeCompare(a.at)).slice(0,10).forEach(t=>c[t.cat]=(c[t.cat]||0)+1);return Object.keys(c).sort((a,b)=>c[b]-c[a])[0]};
  if(hit[3].length)return best(hit[3]);if(hit[2].length)return best(hit[2]);
  const nm=Object.keys(CAT).filter(k=>fits(k)&&!PROT.includes(k)).find(k=>{const c=norm(CAT[k][0]);return c.length>2&&((n.length>3&&c.startsWith(n))||(' '+n+' ').includes(' '+c+' '))});if(nm)return nm;
  if(hit[1].length)return best(hit[1]);
