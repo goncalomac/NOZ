@@ -49,7 +49,7 @@ const bal=(p,n)=>p.evaluate(n=>bal(ACC.find(a=>a.n===n).id),n);
  await add(a,{amt:'2000',t:'Pay',kind:'inc',acct:N});await add(a,{amt:'5',t:'SecretCoffee',cat:'food',acct:'Savings'});
  eq('balances',[await bal(a,N),await bal(a,'Savings')],[95049-3333+200000,-2500]);
  await r.waitForFunction(()=>T.some(t=>t.t==='Trip'));eq('rui cannot see private',await val(r,'[...ROWS.values()].some(x=>/Secret|Checking|Savings/.test(JSON.stringify(x))||x.owner!==ME&&!x.shared)'),false);
- await a.click('#fab');await a.fill('#amt','12.345');await a.click('#save');await toast(a,'Escreve um valor');eq('bad amount refused',1,1);await a.click('#sx');
+ await a.click('#fab');await a.fill('#amt','12.345');await a.click('#save');await toast(a,'Escreve um valor');eq('bad amount refused',1,1);await a.click('#sx');await closed(a);await a.click('#fab');eq('left halfway: still there',await a.inputValue('#amt'),'12.345');await a.click('#dr-x');await a.click('#sx');
  // edit splits, flip shared->private
  await a.evaluate(()=>openEdit(T.find(t=>t.t==='Trip').id));await a.click('[data-s="0"]');await a.click('#save');await closed(a);
  await r.waitForFunction(()=>!T.some(t=>t.t==='Trip'));eq('made private: gone from partner',await val(a,'!!T.find(t=>t.t==="Trip").shared'),false);

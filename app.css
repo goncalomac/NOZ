@@ -47,10 +47,11 @@ h1,h2,.num{font-family:'Bricolage Grotesque',Figtree,sans-serif;letter-spacing:-
 .ring span{width:150px;height:150px;border-radius:50%;background:var(--card);display:grid;align-content:center;justify-items:center;font:700 28px 'Bricolage Grotesque';text-align:center;line-height:1.1}
 .ring span small{font:400 13px Figtree,sans-serif;color:var(--mute)}
 .leg{display:grid}
-.leg>*{display:flex;align-items:center;gap:10px;padding:11px 0;border-top:1px solid var(--line);width:100%;text-align:left}
-.leg i{width:10px;height:10px;border-radius:50%;flex:none}
-.leg small{margin-left:auto;color:var(--mute);font-size:13px}
-.leg em{font-style:normal;font-weight:600;min-width:84px;text-align:right}
+.leg>button{display:flex;align-items:center;gap:12px;padding:11px 0;border-top:1px solid var(--line);width:100%;text-align:left}
+.leg .lt{flex:1;min-width:0}.leg .lv{text-align:right}.leg b{display:block;font-weight:600}.leg small{color:var(--mute);font-size:13px}
+.mini{display:flex;flex-wrap:wrap;justify-content:center;gap:4px 16px;font-size:14px}.mini>span{display:flex;align-items:center;gap:6px}.mini i{width:9px;height:9px;border-radius:50%;flex:none}.mini small{color:var(--mute);font-size:13px}
+button.donut{width:100%}.donut .go{color:var(--brand);font-size:14px;font-weight:600}
+.draft{display:flex;justify-content:space-between;align-items:center;gap:10px;background:var(--bg);border-radius:12px;padding:4px 6px 4px 14px;margin-bottom:12px;font-size:14px}.draft button{color:var(--brand);font-weight:600;padding:9px 8px}
 .lock{display:flex;gap:10px;align-items:center;color:var(--mute);background:var(--card);border:1px dashed var(--line);border-radius:16px;padding:14px;margin-bottom:18px}
 .day{margin:20px 0 6px;color:var(--mute);font-size:13px;font-weight:600}
 .row{display:flex;align-items:center;gap:12px;padding:11px 0;border-bottom:1px solid var(--line)}
@@ -100,7 +101,6 @@ input[type=range]{width:100%;accent-color:var(--brand);margin:8px 0 2px}
 .pick{width:44px;height:44px;border-radius:12px;border:1.5px solid var(--line);font-size:20px;display:grid;place-items:center}
 .pick.on{border-color:var(--ink);border-width:3px}
 .del{width:100%;margin-top:6px;padding:12px;color:#D4574B;font-weight:600}
-.leg button{display:flex;align-items:center;gap:8px;width:100%;text-align:left}
 .hold{position:relative;width:100%;margin-top:18px;padding:17px;border-radius:16px;background:var(--line);font-weight:600;font-size:16px;overflow:hidden;user-select:none;-webkit-user-select:none;touch-action:none;-webkit-touch-callout:none}
 .hold::before{content:"";position:absolute;inset:0;width:0;background:var(--brand);transition:width .15s}
 .hold.go::before{width:100%;transition:width .9s linear}
