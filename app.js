@@ -138,14 +138,14 @@ function live(token){if(chan)sb.removeChannel(chan);if(token)sb.realtime.setAuth
 
 /* ---------- records -> what the screens use. In the app 'a' is always me and 'b' my partner.
    Shared records say who wrote them (by), so the other phone swaps a and b when reading. ---------- */
-const CAT={};
+const CAT={};let MOVED={};
 const BASE={home:['Casa','🏠','#4F5FE8','exp'],food:['Comida','🛒','#E8873A','exp'],eating:['Restaurantes','🍽️','#D4574B','exp'],transport:['Transportes','🚌','#2E9E78','exp'],fun:['Lazer','🎉','#C250A5','exp'],bills:['Contas','💡','#7A8594','exp'],health:['Saúde','💊','#2E9BC9','exp'],shopping:['Compras','🛍️','#8A5CD6','exp'],travel:['Viagens','✈️','#D9A62E','exp'],gifts:['Presentes','🎁','#5F9E3A','exp'],pets:['Animais','🐾','#E8873A','exp'],other:['Outros','📦','#7A8594','exp'],salary:['Salário','💼','#2E9E78','inc'],rent:['Renda','🏠','#4F5FE8','exp','home'],electricity:['Eletricidade','💡','#D9A62E','exp','home'],water:['Água','💧','#2E9BC9','exp','home'],internet:['Internet','📶','#8A5CD6','exp','home'],freelance:['Trabalho extra','💻','#4F5FE8','inc'],giftin:['Presentes recebidos','🎁','#C250A5','inc'],otherinc:['Outras receitas','💰','#7A8594','inc']};
 let U={a:'Eu',b:'Par'},ACC=[],T=[],R=[],EV=[],LINK={},TODAY=today();
 function rebuild(){const all=[...ROWS.values()].sort((x,y)=>String(x.created_at).localeCompare(String(y.created_at))||x.id.localeCompare(y.id)),of=t=>all.filter(r=>r.rec&&r.rec.type===t);
  const pp=of('people').pop();st.pc={};U={a:myName||'Eu',b:'Par'};
  if(pp){const mine=pp.rec.by===ME;['a','b'].forEach(k=>{const p=pp.rec[mine?k:other(k)]||{};if(p.n)U[k]=clean(p.n);if(/^#[0-9a-f]{6}$/i.test(p.c||''))st.pc[k]=p.c})}
  ['a','b'].forEach(k=>st.pc[k]?document.documentElement.style.setProperty('--'+k,st.pc[k]):document.documentElement.style.removeProperty('--'+k));
- Object.keys(CAT).forEach(k=>delete CAT[k]);Object.keys(BASE).forEach(k=>CAT[k]=BASE[k].slice());const moved={};
+ Object.keys(CAT).forEach(k=>delete CAT[k]);Object.keys(BASE).forEach(k=>CAT[k]=BASE[k].slice());const moved=MOVED={};
  of('cat').forEach(({rec:c})=>{if(!/^\w+$/.test(c.key))return;if(c.gone){delete CAT[c.key];moved[c.key]=c.to}else CAT[c.key]=[clean(c.n),clean(c.i),/^#[0-9a-f]{6}$/i.test(c.c)?c.c:'#7A8594',c.k==='inc'?'inc':'exp',c.p||undefined]});
  Object.keys(CAT).forEach(k=>{const p=CAT[k][4];if(p&&(!CAT[p]||CAT[p][4]))CAT[k][4]=undefined});
  const catOf=(k,kind)=>{for(let i=0;i<9&&!CAT[k]&&moved[k];i++)k=moved[k];return CAT[k]?k:kind==='inc'?'otherinc':'other'};
@@ -554,7 +554,7 @@ function detSheet(){const d=st.det;if(d.k&&!CAT[d.k])d.k=null;const{l,n,cats,tot
  $('sheet').innerHTML=`<div id="det">${h}</div>`}
 // Goes one step in; Back returns to where the list was.
 function deeper(show){const y=$('sheet').scrollTop;subPage(()=>{detSheet();$('sheet').scrollTop=y});show();$('sheet').scrollTop=0}
-const VER='1.17',VDAY='31 de dezembro de 2026';
+const VER='1.18',VDAY='31 de dezembro de 2026';
 const setRow=(k,t,d,x='')=>`<button class="acc" style="width:100%;text-align:left" data-set="${k}"><span><b>${t}</b><div class="sm mute">${d}</div></span><span class="mute">${x||'›'}</span></button>`;
 const ago=t=>{if(!t)return'Ainda não';const m=Math.floor((Date.now()-t)/60000),d=new Date(t),h=pad(d.getHours())+':'+pad(d.getMinutes()),k=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());return m<1?'Agora mesmo':m<60?`Há ${m} minuto${m===1?'':'s'}`:k===today()?'Hoje às '+h:fmtD(k)+' às '+h};
 const SETS={
@@ -643,6 +643,13 @@ function catEd(){const e=st.ce,same=Object.keys(CAT).filter(x=>x!==e.key&&CAT[x]
  ${e.key&&!e.p?`<button class="addacc" data-sub="${e.key}">+ Adicionar subcategoria</button>`:''}
  <button class="save" id="csave">Guardar categoria</button>
  ${e.key&&!PROT.includes(e.key)?`<button class="del" id="cdel">Apagar categoria</button>`:''}`;showSheet()}
+// Deleting a category: first choose where its entries go. Always asked, because the partner may have private ones there that I cannot see. Subcategories go with it.
+const inCat=k=>{const ks=[k,...kids(k)];return{ks,n:T.filter(t=>ks.includes(t.cat)).length,r:R.filter(x=>ks.includes(x.cat)).length}};
+function catDel(){const e=st.ce,{ks,n,r}=inCat(e.key),fb=CAT[e.key][4]||(e.k==='inc'?'otherinc':'other'),tops=Object.keys(CAT).filter(k=>CAT[k][3]===e.k&&!CAT[k][4]&&!ks.includes(k)),op=k=>`<option value="${k}" ${k===fb?'selected':''}>${CAT[k][4]?'— ':''}${CAT[k][1]} ${CAT[k][0]}</option>`,subs=ks.slice(1).map(k=>CAT[k][0]);
+ $('sheet').innerHTML=`<button class="mute" id="s-back" style="margin-bottom:6px">‹ Voltar</button><h2 style="font-size:22px">Apagar “${CAT[e.key][0]}”</h2><p style="margin:6px 0 12px">${n+r?'':'Não tens movimentos aqui. Para onde passam os que '+U.b+' possa ter?'}${n+r?'Tem ':''}${[n?nMov(n):'',r?r===1?'1 movimento fixo':r+' movimentos fixos':''].filter(Boolean).join(' e ')}${n+r?`. Para onde ${n+r===1?'passa':'passam'}?`:''}</p>
+ <div class="card"><div class="f imr" style="border:0"><span>Passar para</span><select id="cto" aria-label="Categoria de destino">${tops.map(k=>op(k)+kids(k).filter(x=>!ks.includes(x)).map(op).join('')).join('')}</select></div></div>
+ <p class="sm mute" style="margin-top:12px">${subs.length?`${subs.length===1?'A subcategoria':'As subcategorias'} ${subs.join(', ')} também ${subs.length===1?'é apagada':'são apagadas'}. `:''}As categorias são dos dois: os movimentos de ${U.b} nesta categoria também passam. Os valores não mudam.</p><button class="save" id="cdgo">${n+r?'Mover e apagar':'Apagar categoria'}</button>`;$('sheet').scrollTop=0}
+function catGone(to){const e=st.ce,{ks,n,r}=inCat(e.key);act(async()=>{await undoable(await Promise.all(ks.map(async x=>({id:await fixedId('cat|'+x),shared:true,rec:{type:'cat',key:x,gone:1,to}}))),[],'Categoria apagada'+(n+r?'. '+(n+r===1?'O movimento passou':'Os movimentos passaram')+' para '+CAT[to][0]:''),()=>{render();if(ups.length)goUp();else openCats(e.k)})})}
 function fresh(){Object.assign(st,{amt:'',title:'',date:TODAY,kind:'exp',cm:0,ca:0,mc:0,dshow:0,shared:st.space==='together'?1:0,acct:ACC.some(a=>a.id===st.lastAcct)?st.lastAcct:ACC.length?ACC[0].id:'',paid:'a',sm:'eq',pv:'',inc:{a:1,b:1},rp:0});if(!CAT[st.cat]||CAT[st.cat][3]!=='exp')st.cat=Object.keys(CAT).find(k=>CAT[k][3]==='exp');st.c0=st.cat}
 function open(){if(st.tab==='cal'){addEv();return}st.editId=null;fresh();const d=st.dr;
  if(d){Object.assign(st,d,{inc:{...d.inc},date:d.date===d.day?TODAY:d.date,dshow:1});if(!ACC.some(a=>a.id===st.acct))st.acct='';if(!CAT[st.c0]||CAT[st.c0][3]!==st.kind)st.c0=Object.keys(CAT).find(k=>CAT[k][3]===st.kind)}
@@ -779,9 +786,8 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.id==='csave'){const e=st.ce,n=$('cn').value.trim();if(!n){toast('Dá um nome à categoria');return}
   act(async()=>{const key=e.key||'c'+uuid().replace(/-/g,'');await saveCat(key,{n,i:e.i,c:e.c,k:e.k,p:e.p||''});render();
    if(e.from){st.cat=key;st.cm=1;st.ca=0;sheet()}else openCats(e.k);toast('Categoria guardada')})}
- else if(b.id==='cdel'){if(!b.dataset.armed){b.dataset.armed='1';b.textContent='Toca outra vez para apagar';setTimeout(()=>{delete b.dataset.armed;b.textContent='Apagar categoria'},3000);return}
-  const e=st.ce,fb=CAT[e.key][4]||(e.k==='inc'?'otherinc':'other'),gone=[e.key,...kids(e.key)];
-  act(async()=>{await undoable(await Promise.all(gone.map(async x=>({id:await fixedId('cat|'+x),shared:true,rec:{type:'cat',key:x,gone:1,to:fb}}))),[],'Apagada. Os movimentos passaram para '+CAT[fb][0],()=>{render();openCats(e.k)})})}
+ else if(b.id==='cdgo'){const to=$('cto').value;if(CAT[to])catGone(to)}
+ else if(b.id==='cdel'){st.ce.n=$('cn').value;subPage(()=>CAT[st.ce.key]?catEd():openCats(st.ce.k));catDel()}
  else if(b.id==='trsave'){const A=cents($('tam').value),x=st.tr;
   if(!A){toast('Escreve um valor, por exemplo 12,50');return}
   if(x.from===x.to){toast('Escolhe duas contas diferentes');return}
