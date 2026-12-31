@@ -10,3 +10,9 @@ A private money app for two. Plain JavaScript, no build step, hosted on GitHub P
 
 The key in `app.js` is the publishable key and is meant to be public. Entries are encrypted on the phone before they are saved.
 Do not change the encryption settings (salts, rounds, format) in `app.js` or the copy format in `excel.js`: existing data would become unreadable.
+
+## notes/
+
+A separate notes app for projects (to-dos, notes, ideas). It shares nothing with NOZ and needs no server: open `notes/index.html` in Chrome or Edge. Notes stay in that browser; use "Save a backup" to keep a copy. Check it with `node notes/test.js`.
+
+Do not publish it under the NOZ address yet: `sw.js` stores any page opened there as NOZ's offline page.

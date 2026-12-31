@@ -1,0 +1,55 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Project notes</title>
+<meta name="claude:search" content="A notes app for people who build projects. Each project has its own colour and page, split into to-dos, notes and ideas. Type a line to add it, tick things off, search everything, or bring in an old .txt notes file. Similar to a notebook, sticky notes or a simple task list.">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<link rel="stylesheet" href="notes.css">
+</head>
+<body>
+<aside>
+  <div class="top">
+    <h1>Project notes</h1>
+    <input id="search" type="search" placeholder="Search all notes" aria-label="Search all notes" autocomplete="off">
+  </div>
+  <nav id="nav" aria-label="Projects"></nav>
+  <div class="tools">
+    <button id="open-import">Bring in a notes file</button>
+    <button id="backup">Save a backup</button>
+  </div>
+</aside>
+<main id="main"></main>
+
+<dialog id="new-dialog" aria-labelledby="new-title">
+  <form id="new-form" method="dialog">
+    <h2 id="new-title">New project</h2>
+    <label for="new-name">Name</label>
+    <input id="new-name" maxlength="80" autocomplete="off" required>
+    <label for="new-about">What is it, in one line? (optional)</label>
+    <input id="new-about" maxlength="160" autocomplete="off">
+    <div class="row"><button type="button" data-close>Cancel</button><button class="go">Create project</button></div>
+  </form>
+</dialog>
+
+<dialog id="import-dialog" class="wide" aria-labelledby="import-title">
+  <h2 id="import-title">Bring in a notes file</h2>
+  <div id="import-1">
+    <p>Choose your .txt file, or paste its text. You check everything before it is added, and your file is not changed.</p>
+    <input id="import-file" type="file" accept=".txt,.md,.json,text/plain" aria-label="Notes file">
+    <textarea id="import-text" rows="9" aria-label="Text of your notes" placeholder="My website:&#10;- fix the menu on phones&#10;idea: add a dark theme"></textarea>
+    <p id="import-error" class="error" role="alert"></p>
+    <div class="row"><button type="button" data-close>Cancel</button><button type="button" class="go" id="import-read">Sort my notes</button></div>
+  </div>
+  <div id="import-2" hidden>
+    <p>Change anything that landed in the wrong place.</p>
+    <div id="import-preview"></div>
+    <div class="row"><button type="button" id="import-back">Back</button><button type="button" class="go" id="import-add">Add to my projects</button></div>
+  </div>
+</dialog>
+
+<div id="toast" role="status" hidden></div>
+<script src="parse.js"></script>
+<script src="notes.js"></script>
+</body>
+</html>
