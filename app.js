@@ -84,7 +84,7 @@ const waiting=()=>OUT.filter(o=>!o.err);let flushing=null;
 const flush=()=>flushing||(flushing=(async()=>{for(const op of OUT.slice()){try{await send(op)}catch(e){if(isOff(e)||e===NOLOGIN)return;if(e.code!=='23505'){op.err=nice(e);await dPut('out',OUT);continue}}OUT=OUT.filter(o=>o!==op);await dPut('out',OUT)}})().finally(()=>{flushing=null}));
 // Saves to the server. Without internet the change waits on this phone, encrypted, and goes out later.
 // must: only for steps that cannot wait.
-async function commit(ups,dels=[],insertOnly,must){changes++;
+async function commit(ups,dels=[],insertOnly,must){changes++;if(dels.length)avSig='';
  const rows=await Promise.all(ups.map(async u=>({id:u.id,owner:u.owner||(ROWS.has(u.id)?ROWS.get(u.id).owner:ME),shared:!!u.shared,blob:await seal(u.id,!!u.shared,u.rec)})));
  const op={rows,dels,ins:!!insertOnly,at:new Date().toISOString()};let back=null;
  if(!must&&waiting().length&&!st.off)await flush();
@@ -100,7 +100,7 @@ async function act(fn){if(busy)return;busy=true;document.body.classList.add('bus
  try{await fn()}catch(e){console.error(e);toast('Não foi guardado. '+nice(e),4500)}finally{busy=false;document.body.classList.remove('busy')}}
 let evq=Promise.resolve(),chT;
 function onChange(p){changes++;evq=evq.then(async()=>{if(!KEYS)return;
-  if(p.eventType==='DELETE')ROWS.delete(p.old.id);
+  if(p.eventType==='DELETE'){avSig='';ROWS.delete(p.old.id)}
   else{const r=p.new,h=ROWS.get(r.id);if(h&&h.blob===r.blob)return;try{if(OUT.some(o=>o.rows.some(x=>x.id===r.id)||o.dels.includes(r.id)))return;ROWS.set(r.id,{...rawOf(r),rec:await unseal(r)})}catch(e){sync();return}}
   clearTimeout(chT);chT=setTimeout(()=>{if(!KEYS)return;rebuild();cacheRows();refresh()},60)}).catch(e=>console.error(e))}
 async function refresh(){if(!KEYS)return;const q=document.activeElement&&document.activeElement.id==='q',m=$('main'),y=m.scrollTop,p=q?$('q').selectionStart:0;render();m.scrollTop=y;if(q){$('q').focus();try{$('q').setSelectionRange(p,p)}catch(e){}}}
@@ -111,7 +111,7 @@ async function sync(){if(!KEYS||syncing||busy)return;syncing=true;const n=today(
  finally{syncing=false}
  if(KEYS){refresh();await news()}}
 setInterval(()=>{if(KEYS&&document.visibilityState==='visible'&&(st.off||waiting().length))sync()},20000);
-function kicked(){ls.del('me');wipe();gLogin('A tua sessão terminou. Entra outra vez.')}
+function kicked(){avDrop();ls.del('me');wipe();gLogin('A tua sessão terminou. Entra outra vez.')}
 // The private passphrase was changed on another phone.
 let newRows=null;
 async function relock(){oldPriv=KEYS.priv;await keysForget();wipe();if(newRows)await dPut('rows',newRows).catch(()=>{});newRows=null;openStart('A tua frase privada foi mudada noutro telemóvel. Escreve a nova.')}
@@ -158,7 +158,7 @@ function rebuild(){const all=[...ROWS.values()].sort((x,y)=>String(x.created_at)
   else{o.cat=catOf(c.cat,c.kind);if(r.shared){o.shared=1;o.paid=p(c.paid);o.split=mine?{a:c.split.a,b:c.split.b}:{a:c.split.b,b:c.split.a};o.fund={a:LINK[r.id]||null,b:null}}else o.acct=has(c.acct)}
   return o});
  R=of('rec').map(r=>{const c=r.rec,mine=c.by===ME;return{id:r.id,t:clean(c.t),cat:catOf(c.cat,c.kind),kind:c.kind,amt:c.amt,day:c.day,last:c.last,shared:r.shared?1:0,paid:r.shared?(mine?c.paid:other(c.paid)):'a',r:r.shared&&!mine?1-c.r:c.r,acct:r.shared?LINK[r.id]||null:has(c.acct)}});
- EV=of('ev').filter(r=>okDate(r.rec.d)).map(r=>{const c=r.rec;return{id:r.id,t:clean(c.t),d:c.d,time:clean(c.time),end:clean(c.end),note:clean(c.note),rep:REP[c.rep]?c.rep:'none',until:okDate(c.until)?c.until:'',de:okDate(c.de)&&c.de>c.d?c.de:'',n:okDate(c.de)&&c.de>c.d?Math.min(dDiff(c.d,c.de),366):0,ex:Array.isArray(c.ex)?c.ex.filter(okDate):[],c:/^#[0-9a-f]{6}$/i.test(c.c||'')?c.c:'',sh:r.shared?1:0,o:c.by===ME?'a':'b',who:c.who==='a'||c.who==='b'?(c.by===ME?c.who:other(c.who)):'ab'}})}
+ EV=of('ev').filter(r=>okDate(r.rec.d)).map(r=>{const c=r.rec;return{id:r.id,t:clean(c.t),d:c.d,time:clean(c.time),end:clean(c.end),note:clean(c.note),rep:REP[c.rep]?c.rep:'none',until:okDate(c.until)?c.until:'',de:okDate(c.de)&&c.de>c.d?c.de:'',n:okDate(c.de)&&c.de>c.d?Math.min(dDiff(c.d,c.de),366):0,ex:Array.isArray(c.ex)?c.ex.filter(okDate):[],...avOf(c),c:/^#[0-9a-f]{6}$/i.test(c.c||'')?c.c:'',sh:r.shared?1:0,o:c.by===ME?'a':'b',who:c.who==='a'||c.who==='b'?(c.by===ME?c.who:other(c.who)):'ab'}});if(KEYS)avSoon()}
 let myName='';
 const uuid=()=>crypto.randomUUID();
 // My own account for a shared entry is a separate private record: my partner's phone never receives it.
@@ -199,7 +199,7 @@ async function afterLogin(msg){gWait('A abrir…');
   await loadLocal();const raw=await fetchRows();ls.set('me',JSON.stringify([ME,session.user.email]));await unlockWith(raw,msg,false)}
  catch(e){if(e===NOLOGIN)return gLogin();console.error(e);gRetry(nice(e))}}
 // Opens from the copy on this phone first, so it is quick and works without internet.
-async function openStart(msg){let me=null;try{me=JSON.parse(ls.get('me'))}catch(e){}
+async function openStart(msg){if(!window.avReady)await loadPart('avisos.js');let me=null;try{me=JSON.parse(ls.get('me'))}catch(e){}
  if(me&&me[0]){setMe(me[0],me[1]);const raw=await loadLocal();if(raw.length)return unlockWith(raw,msg,true)}
  return afterLogin(msg)}
 async function doUnlock(){const pp=$('g-pp').value,n=need;let ps=n.sp?null:$('g-ps').value;const keep=$('g-keep').checked;
@@ -225,7 +225,7 @@ async function doUnlock(){const pp=$('g-pp').value,n=need;let ps=n.sp?null:$('g-
  if(!n.priv||!n.shared||!n.sp){try{n.raw=await fetchRows()}catch(e){}}
  await enter(n.raw)}
 async function enter(raw){try{await openRows(raw)}catch(e){if(e===RELOCK)return relock();throw e}
- need=null;$('gate').innerHTML='';$('gate').hidden=true;$('app').hidden=false;$('fab').hidden=false;st.tab='home';st.hm=st.tm=TODAY.slice(0,7);render();draftLoad();sync()}
+ need=null;$('gate').innerHTML='';$('gate').hidden=true;$('app').hidden=false;$('fab').hidden=false;st.tab='home';st.hm=st.tm=TODAY.slice(0,7);render();draftLoad();avGo();sync()}
 function wipe(){clearTimeout(cacheT);draftKeep();st.nw=0;st.dr=st.im=null;st.amt=st.title='';KEYS=null;ROWS.clear();T=[];ACC=[];R=[];EV=[];LINK={};st.space='me';st.q='';st.so=0;if(chan){sb.removeChannel(chan);chan=null}$('main').innerHTML='';$('sheet').innerHTML='';$('pop').classList.remove('on');close();toastOff()}
 function showSp(b){const r=[...ROWS.values()].find(x=>x.rec.type==='sharedpass'),t=$('sp-t');
  if(b.textContent==='Esconder'){openSettings('seguranca');return}
@@ -233,7 +233,8 @@ function showSp(b){const r=[...ROWS.values()].find(x=>x.rec.type==='sharedpass')
  t.textContent=r.rec.p;t.className='';t.style.cssText='font-weight:600;overflow-wrap:anywhere;user-select:text';b.textContent='Esconder'}
 async function lock(){await dPut('rows',[...ROWS.values()].map(rawOf)).catch(()=>{});await keysForget();wipe();await openStart()}
 async function signOut(b){if(OUT.length&&!b.dataset.sure){b.dataset.sure='1';b.textContent=`Tens ${OUT.length} por enviar. Toca outra vez para sair e perder`;return}
- await keysForget();wipe();await Promise.all(['rows','out','seen','draft'].map(k=>kv('data','readwrite',s=>s.delete(ME+'|'+k)).catch(()=>{})));ls.del('me');
+ if(ls.get('push'))await avOff().catch(()=>{});
+ await keysForget();wipe();await Promise.all(['rows','out','seen','draft','avisos','avkey'].map(k=>kv('data','readwrite',s=>s.delete(ME+'|'+k)).catch(()=>{})));ls.del('me');
  await Promise.race([sb.auth.signOut({scope:'local'}).catch(()=>{}),new Promise(k=>setTimeout(k,3000))]);
  try{Object.keys(localStorage).filter(k=>k.startsWith('sb-')).forEach(k=>localStorage.removeItem(k))}catch(e){}location.reload()}
 /* ---------- change the private passphrase: every private row is locked again with the new key, in one step ---------- */
@@ -393,7 +394,7 @@ const evRow=(e,d)=>{const busy=evBusy(e),s=e.n?occStart(e,d)||e.d:d,z=e.n?dAdd(s
  return busy?`<div class="evr">${inner}</div>`:`<button class="evr" data-edev="${e.id}" data-ed="${s}" aria-label="Editar ${e.t}">${inner}</button>`};
 // Red is kept for "only one person" in Juntos, so it is not offered here.
 const EVCOL=PCOLS.filter(c=>c!==SOLO);
-function addEv(d,time){const h=time?+time.slice(0,2):0;st.ev={id:null,t:'',d:d||st.cal.d,de:'',c:'',time:time||'',note:'',rep:'none',until:'',end:time&&h<23?pad(h+1)+':00':'',who:{me:'a',partner:'b',together:'ab'}[st.space]};evSheet();showSheet()}
+function addEv(d,time){const h=time?+time.slice(0,2):0;st.ev={...avOf({}),id:null,t:'',d:d||st.cal.d,de:'',c:'',time:time||'',note:'',rep:'none',until:'',end:time&&h<23?pad(h+1)+':00':'',who:{me:'a',partner:'b',together:'ab'}[st.space]};evSheet();showSheet()}
 function evSheet(){const e=st.ev,q=x=>(x||'').replace(/"/g,'&quot;'),rp=e.rep!=='none',op=(o,v)=>Object.entries(o).map(([k,l])=>`<option value="${k}" ${v===k?'selected':''}>${l}</option>`).join(''),def=e.who==='ab'?'var(--brand)':`var(--${e.who})`;$('sheet').innerHTML=`<h2 style="font-size:22px;margin-bottom:10px">${e.id?'Editar evento':'Novo evento'}</h2>
  <div class="f" style="border:0"><span>Título</span><input id="evt" maxlength="40" placeholder="Ex.: Jantar com amigos" value="${q(e.t)}"></div>
  <div class="f evd"><span>Começa</span><input id="evd" type="date" value="${e.d}" aria-label="Dia em que começa"><input id="evh" type="time" value="${e.time}" aria-label="Hora de início"></div>
@@ -401,13 +402,14 @@ function evSheet(){const e=st.ev,q=x=>(x||'').replace(/"/g,'&quot;'),rp=e.rep!==
  <div class="sm mute" style="margin:-2px 0 4px">Sem horas, conta como todo o dia.</div>
  <div class="f"><span>Repetir</span><select id="evr">${op(REP,e.rep)}</select></div>
  ${rp?`<div class="f"><span>Repetir até</span><input id="evu" type="date" value="${e.until}"></div><div class="sm mute" style="margin:-2px 0 4px">${e.rep==='weekdays'?'Não aparece ao sábado nem ao domingo. ':''}Deixa vazio para repetir sempre. As alterações aplicam-se a todas as repetições.</div>`:''}
+ ${avBox(e)}
  <div class="f"><span>Nota</span><input id="evn" maxlength="60" placeholder="Opcional" value="${q(e.note)}"></div>
  <div class="sm mute" style="margin:12px 0 6px">De quem é o evento</div><div class="seg" style="margin-bottom:6px">${[['a',U.a],['b',U.b],['ab','Os dois']].map(([k,n])=>`<button data-evw="${k}" class="${e.who===k?'on':''}">${n}</button>`).join('')}</div>
  <div class="sm mute">${e.who==='ab'?'Aparece nas três abas.':'Em Juntos só aparece a hora e “ocupado”. Os detalhes ficam na aba de '+U[e.who]+'.'}</div>
  <div class="sm mute" style="margin:14px 0 6px">Cor</div><div class="evcs">${['',...EVCOL].map(c=>`<button class="${e.c===c?'on':''}" style="background:${c||def}" data-evc="${c||'auto'}" aria-pressed="${e.c===c}" aria-label="${c?'Cor '+c:'Cor habitual'}">${c?'':'A'}</button>`).join('')}</div>
  <div class="sm mute" style="margin-top:6px">${e.who==='ab'?'A é a cor habitual.':'A é a cor de '+U[e.who]+'. Em Juntos fica sempre a vermelho.'}</div>
  <button class="save" id="evsave">${e.id?'Guardar alterações':'Guardar evento'}</button>${e.id?EV.some(x=>x.id===e.id&&x.rep!=='none')?'<button class="del" data-evask="1">Apagar…</button>':`<button class="del" data-evdel="${e.id}">Apagar evento</button>`:''}`}
-const evRec=(e,o)=>({type:'ev',by:ME,who:e.who,t:e.t.trim(),d:e.d,time:e.time,end:e.end,note:e.note.trim(),rep:e.rep,until:e.until,de:e.de,c:e.c,ex:e.ex||[],...o});
+const evRec=(e,o)=>({type:'ev',by:ME,who:e.who,t:e.t.trim(),d:e.d,time:e.time,end:e.end,note:e.note.trim(),rep:e.rep,until:e.until,de:e.de,c:e.c,ex:e.ex||[],...(e.av?{av:1,am:e.am,ad:e.ad,ah:e.ah}:{}),...o});
 // The day being deleted: the one that was tapped or, coming from elsewhere, the next one.
 function evAt(e){if(st.ev.at&&occ(e,st.ev.at))return st.ev.at;for(let i=0,d=e.d>TODAY?e.d:TODAY;i<=366;i++,d=dAdd(d,1))if(occ(e,d))return d;return null}
 // Taking out what follows never touches what already happened.
@@ -419,7 +421,7 @@ function evDelRun(k){const e=EV.find(x=>x.id===st.ev.id);if(!e)return;const at=e
  if(n&&n.until&&n.ex)n.ex=n.ex.filter(d=>d<=n.until||d===n.d);
  const keep=n&&!(n.until&&n.until<n.d)&&evLeft(n);
  act(()=>undoable(keep?[{id:e.id,shared:!!e.sh,rec:evRec(n)}]:[],keep?[]:[e.id],k==='one'?'Evento apagado nesse dia':k==='next'?'Apagados os seguintes':'Evento apagado',()=>{close();render()}))}
-function readEv(){const e=st.ev;e.t=$('evt').value;e.d=$('evd').value||e.d;e.de=$('evz').value;if(e.de===e.d)e.de='';e.time=$('evh').value;e.end=$('evk').value;e.note=$('evn').value;e.rep=$('evr').value;e.until=$('evu')?$('evu').value:e.until}
+function readEv(){const e=st.ev;e.t=$('evt').value;e.d=$('evd').value||e.d;e.de=$('evz').value;if(e.de===e.d)e.de='';e.time=$('evh').value;e.end=$('evk').value;e.note=$('evn').value;e.rep=$('evr').value;e.until=$('evu')?$('evu').value:e.until;avRead(e)}
 function nextEv(skip){const out=[];for(let i=0;i<=90&&out.length<5;i++){const d=dAdd(TODAY,i);if(d===skip)continue;
   evFor(d).filter(e=>!i||!e.n||occStart(e,d)===d).forEach(e=>{if(out.length<5)out.push(`<div class="day" style="margin:12px 0 0">${i===0?'Hoje':i===1?'Amanhã':cap(new Date(d+'T12:00').toLocaleDateString('pt-PT',{weekday:'long',day:'numeric',month:'long'}))}</div>${evRow(e,d)}`)})}
  return out.length?`<div class="sec">Próximos eventos</div>${out.join('')}`:''}
@@ -563,10 +565,11 @@ function detSheet(){const d=st.det;if(d.k&&!CAT[d.k])d.k=null;const{l,n,cats,tot
  $('sheet').innerHTML=`<div id="det">${h}</div>`}
 // Goes one step in; Back returns to where the list was.
 function deeper(show){const y=$('sheet').scrollTop;subPage(()=>{detSheet();$('sheet').scrollTop=y});show();$('sheet').scrollTop=0}
-const VER='1.19',VDAY='31 de dezembro de 2026';
+const VER='1.20',VDAY='31 de dezembro de 2026';
 const setRow=(k,t,d,x='')=>`<button class="acc" style="width:100%;text-align:left" data-set="${k}"><span><b>${t}</b><div class="sm mute">${d}</div></span><span class="mute">${x||'›'}</span></button>`;
 const ago=t=>{if(!t)return'Ainda não';const m=Math.floor((Date.now()-t)/60000),d=new Date(t),h=pad(d.getHours())+':'+pad(d.getMinutes()),k=d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate());return m<1?'Agora mesmo':m<60?`Há ${m} minuto${m===1?'':'s'}`:k===today()?'Hoje às '+h:fmtD(k)+' às '+h};
 const SETS={
+ avisos:()=>avPage(),
  perfil:()=>`<p class="sm mute" style="margin-bottom:10px">Os nomes e as cores aparecem nos dois telemóveis.</p><div class="card" style="margin-bottom:12px">${pcard('a')}</div><div class="card">${pcard('b')}</div>`,
  seguranca:()=>`<div class="card"><button class="acc" style="width:100%;text-align:left" id="s-hide" role="switch" aria-checked="${!!st.hide}"><span><b>Esconder valores</b><div class="sm mute">Mostra pontos em vez do dinheiro, só neste telemóvel. O olho no Início faz o mesmo.</div></span><span class="tg ${st.hide?'on':''}" style="flex:none"><i></i></span></button></div>
  <div class="card" style="margin-top:12px"><b>Frase privada</b><div class="sm mute">Protege as tuas contas e abre a NOZ.</div><button class="chip" id="s-np" style="margin-top:10px">Mudar frase</button></div>
@@ -577,8 +580,8 @@ const SETS={
  <div class="card" style="margin-top:12px"><b>Importar da MyExpenses</b><div class="sm mute">Lê o ficheiro CSV dessa app, aqui no telemóvel. Vês primeiro o que vai entrar.</div><button class="chip" id="s-im" style="margin-top:10px">Escolher ficheiro</button><input type="file" id="im-f" accept=".csv,text/csv,application/octet-stream" hidden>${[...ROWS.values()].filter(r=>r.rec.type==='imp').sort((a,b)=>b.rec.at.localeCompare(a.rec.at)).map(r=>`<div class="acc" style="margin-top:4px"><span class="sm">Importação de ${fmtD(r.rec.at)}<br><span class="mute">${!r.rec.n?'Só saldos':r.rec.n===1?'1 movimento':r.rec.n+' movimentos'}</span></span><button class="chip neg" data-imx="${r.id}">Anular</button></div>`).join('')}</div>
  <p class="sm mute" style="margin-top:12px">Guarda o Excel num sítio seguro: quem o tiver consegue ler as folhas normais. As contas privadas de ${U.b} nunca lá estão.</p>`},
  sobre:()=>{const w=waiting().length;return`<div class="card"><div class="acc"><span><b>Versão ${VER}</b><div class="sm mute" id="ver-t">${VDAY}</div></span></div><div class="acc"><span><b>Última sincronização</b><div class="sm mute" id="syn-t">${ago(+ls.get('sync'))}${st.off?'. Sem internet agora':''}</div></span></div><div class="acc"><span><b>Por enviar</b><div class="sm mute">${w?(w===1?'1 alteração':w+' alterações'):'Nada, está tudo enviado'}</div></span></div></div><button class="addacc" id="s-sync">Sincronizar agora</button>`}};
-const SETT={perfil:'Perfil',seguranca:'Segurança',dados:'Os meus dados',sobre:'Sobre'};
-function openSettings(p){st.set=p||'';if(!p){$('sheet').innerHTML=`<h2 style="font-size:22px;margin-bottom:12px">Definições</h2><div class="card">${setRow('perfil','Perfil','Nomes e cores')}${setRow('seguranca','Segurança','Esconder valores, frases secretas e bloquear')}${setRow('dados','Os meus dados','Guardar em Excel e repor uma cópia')}${setRow('sobre','Sobre','Versão e última sincronização')}</div><button class="del" id="s-out">Terminar sessão</button>`;showSheet();return}
+const SETT={perfil:'Perfil',avisos:'Notificações',seguranca:'Segurança',dados:'Os meus dados',sobre:'Sobre'};
+function openSettings(p){st.set=p||'';if(!p){$('sheet').innerHTML=`<h2 style="font-size:22px;margin-bottom:12px">Definições</h2><div class="card">${setRow('perfil','Perfil','Nomes e cores')}${setRow('avisos','Notificações','Avisos dos eventos neste telemóvel')}${setRow('seguranca','Segurança','Esconder valores, frases secretas e bloquear')}${setRow('dados','Os meus dados','Guardar em Excel e repor uma cópia')}${setRow('sobre','Sobre','Versão e última sincronização')}</div><button class="del" id="s-out">Terminar sessão</button>`;showSheet();return}
  $('sheet').innerHTML=`<button class="mute" id="s-back" style="margin-bottom:6px">‹ Definições</button><h2 style="font-size:22px;margin-bottom:12px">${SETT[p]}</h2>${SETS[p]()}`;showSheet();if(p==='sobre')checkVer()}
 // Is there a newer version online? Skips the copy kept on the phone.
 async function checkVer(){let t=VDAY;try{const x=/const VER='([\d.]+)'/.exec(await(await fetch('app.js?v',{cache:'no-store'})).text());t=x&&x[1]!==VER?'new':'Tens a versão mais recente, de '+VDAY}catch(e){}
@@ -731,7 +734,7 @@ document.addEventListener('click',e=>{const b=e.target.closest('button');if(!b)r
  else if(b.dataset.sp){st.space=b.dataset.sp;st.af='all';st.cf=[];st.cfs=[];st.gc=null;st.gs=null;render()}
  else if(b.dataset.cs){st.cs=st.cs?0:1;render()}
  else if(b.dataset.addev){addEv()}
- else if(b.dataset.edev){const e=EV.find(x=>x.id===b.dataset.edev);if(!e)return;st.ev={...e,at:b.dataset.ed};evSheet();showSheet()}
+ else if(b.dataset.edev){const e=EV.find(x=>x.id===b.dataset.edev);if(!e)return;toastOff();st.ev=avInit({...e,at:b.dataset.ed});evSheet();showSheet()}
  else if(b.dataset.evw){readEv();st.ev.who=b.dataset.evw;evSheet()}
  else if(b.id==='evsave'){readEv();const e=st.ev;if(!e.t.trim()){toast('Dá um título ao evento');return}
   if(e.de&&e.de<e.d){toast('O dia em que acaba é antes do dia em que começa');return}
