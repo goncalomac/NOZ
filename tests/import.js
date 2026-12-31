@@ -19,6 +19,7 @@ try{const a=await L.phone(env,'ana'),r=await L.phone(env,'rui');await enter(a,'a
  // money and dates as written
  await a.evaluate(()=>withImport(()=>{}));eq('amounts',await val(a,"['1.234,50','1234.5','1,234.56','-3','0','12','1.234','0,05','abc','1 200,00'].map(csvCents)"),[123450,123450,123456,-300,0,1200,123400,5,null,120000]);
  eq('dates',await val(a,"[csvDate('5/3/26','dmy'),csvDate('5/3/26','mdy'),csvDate('2026-03-05','dmy'),csvDate('31.02.2026','dmy'),csvDate('x','dmy')]"),['2026-03-05','2026-05-03','2026-03-05',null,null]);
+ await a.evaluate(()=>openSettings('dados'));eq('asks Android for a document, so no camera',await a.getAttribute('#im-f','accept'),'.csv,text/csv,application/octet-stream');
  // a file that is something else
  await choose(a,{name:'x.csv',mimeType:'text/csv',buffer:Buffer.from('a;b\n1;2')});await toast(a,'não tem as colunas');
  await choose(a,FILE([]));await toast(a,'não tem movimentos');
